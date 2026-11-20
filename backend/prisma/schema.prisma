@@ -1,0 +1,282 @@
+// Database schema for the delivery platform.
+// All money values are stored as integers in qəpik (1 AZN = 100 qəpik).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  BUYER
+  COURIER
+  SELLER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  PENDING // couriers waiting for admin approval
+  BLOCKED
+}
+
+enum Vehicle {
+  BICYCLE
+  SCOOTER
+  CAR
+  FOOT
+}
+
+enum StoreType {
+  RESTAURANT
+  STORE
+}
+
+enum ApplicationStatus {
+  NEW
+  CONTACTED
+  APPROVED
+  REJECTED
+}
+
+enum OrderStatus {
+  PLACED // waiting for the seller to accept
+  PREPARING // seller accepted, cooking / packing
+  READY // ready for pickup
+  PICKED_UP // courier is on the way to the buyer
+  DELIVERED
+  CANCELLED // cancelled by the buyer or admin
+  REJECTED // rejected by the seller
+}
+
+enum PaymentMethod {
+  CASH
+}
+
+model User {
+  id           String     @id @default(cuid())
+  name         String
+  phone        String     @unique
+  email        String?
+  passwordHash String
+  role         Role       @default(BUYER)
+  status       UserStatus @default(ACTIVE)
+  pushToken    String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  courier          CourierProfile?
+  stores           Store[]
+  addresses        Address[]
+  ordersAsBuyer    Order[]         @relation("BuyerOrders")
+  ordersAsCourier  Order[]         @relation("CourierOrders")
+  notifications    Notification[]
+  favorites        Favorite[]
+}
+
+model CourierProfile {
+  userId     String    @id
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vehicle    Vehicle   @default(BICYCLE)
+  isOnline   Boolean   @default(false)
+  lat        Float?
+  lng        Float?
+  heading    Float?
+  lastSeenAt DateTime?
+}
+
+// "Become a partner" requests. Sellers cannot sign up on their own:
+// an admin reviews the request, talks to them, then creates the account.
+model SellerApplication {
+  id           String            @id @default(cuid())
+  businessName String
+  contactName  String
+  phone        String
+  email        String?
+  address      String
+  category     String
+  message      String?
+  status       ApplicationStatus @default(NEW)
+  adminNote    String?
+  storeId      String? // set when approved
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+}
+
+model Store {
+  id             String    @id @default(cuid())
+  ownerId        String
+  owner          User      @relation(fields: [ownerId], references: [id])
+  name           String
+  description    String    @default("")
+  type           StoreType @default(RESTAURANT)
+  tags           String[]
+  logoUrl        String?
+  coverUrl       String?
+  phone          String?
+  address        String
+  lat            Float
+  lng            Float
+  deliveryFee    Int       @default(199) // base fee in qəpik
+  minOrder       Int       @default(500)
+  avgPrepMinutes Int       @default(15)
+  deliveryRadiusKm Float   @default(8)
+  opensAt        String    @default("09:00") // Asia/Baku local time
+  closesAt       String    @default("23:00")
+  isOpen         Boolean   @default(true) // manual switch by the seller
+  isActive       Boolean   @default(true) // admin can hide a store
+  rating         Float     @default(0)
+  ratingCount    Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  categories MenuCategory[]
+  products   Product[]
+  orders     Order[]
+  favorites  Favorite[]
+}
+
+model MenuCategory {
+  id       String    @id @default(cuid())
+  storeId  String
+  store    Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  name     String
+  sort     Int       @default(0)
+  products Product[]
+}
+
+model Product {
+  id          String       @id @default(cuid())
+  storeId     String
+  store       Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  categoryId  String
+  category    MenuCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  name        String
+  description String       @default("")
+  price       Int
+  imageUrl    String?
+  isAvailable Boolean      @default(true)
+  sort        Int          @default(0)
+  createdAt   DateTime     @default(now())
+}
+
+model Address {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label     String   @default("Ev")
+  street    String
+  details   String? // apartment, floor, entrance
+  lat       Float
+  lng       Float
+  createdAt DateTime @default(now())
+}
+
+model Order {
+  id      String      @id @default(cuid())
+  code    Int         @unique @default(autoincrement()) // short human-readable number
+  status  OrderStatus @default(PLACED)
+
+  buyerId   String
+  buyer     User    @relation("BuyerOrders", fields: [buyerId], references: [id])
+  storeId   String
+  store     Store   @relation(fields: [storeId], references: [id])
+  courierId String?
+  courier   User?   @relation("CourierOrders", fields: [courierId], references: [id])
+
+  items OrderItem[]
+
+  subtotal       Int
+  deliveryFee    Int
+  discount       Int           @default(0)
+  total          Int
+  courierEarning Int           @default(0)
+  promoCode      String?
+  paymentMethod  PaymentMethod @default(CASH)
+
+  addressText    String
+  addressDetails String?
+  lat            Float
+  lng            Float
+  note           String?
+  distanceKm     Float
+
+  prepMinutes         Int?
+  estimatedDeliveryAt DateTime?
+
+  // courier dispatch
+  offeredCourierId   String?
+  offerExpiresAt     DateTime?
+  declinedCourierIds String[]
+  arrivingNotified   Boolean   @default(false)
+
+  // timeline
+  placedAt    DateTime  @default(now())
+  acceptedAt  DateTime?
+  readyAt     DateTime?
+  assignedAt  DateTime?
+  pickedUpAt  DateTime?
+  deliveredAt DateTime?
+  cancelledAt DateTime?
+  cancelReason String?
+
+  // ratings
+  storeRating   Int?
+  courierRating Int?
+  reviewComment String?
+
+  notifications Notification[]
+
+  @@index([status])
+  @@index([buyerId])
+  @@index([storeId])
+  @@index([courierId])
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String?
+  name      String
+  price     Int
+  quantity  Int
+  note      String?
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  orderId   String?
+  order     Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, read])
+}
+
+model Favorite {
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  storeId String
+  store   Store  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@id([userId, storeId])
+}
+
+model PromoCode {
+  id          String    @id @default(cuid())
+  code        String    @unique
+  percentOff  Int? // e.g. 20 = 20%
+  amountOff   Int? // fixed qəpik
+  minSubtotal Int       @default(0)
+  isActive    Boolean   @default(true)
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
+}
