@@ -1,0 +1,44 @@
+{
+  "name": "@halalgo/shared",
+  "version": "1.0.0",
+  "private": true,
+  "main": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "expo": "*",
+    "react": "*",
+    "react-native": "*",
+    "firebase": "*",
+    "zustand": "*",
+    "expo-router": "*",
+    "react-native-safe-area-context": "*",
+    "react-native-screens": "*",
+    "expo-linking": "*",
+    "expo-constants": "*",
+    "expo-status-bar": "*",
+    "expo-location": "*",
+    "expo-notifications": "*",
+    "expo-device": "*",
+    "react-native-maps": "*",
+    "@react-native-async-storage/async-storage": "*",
+    "@expo/vector-icons": "*",
+    "expo-haptics": "*",
+    "expo-build-properties": "*",
+    "expo-image-picker": "*",
+    "expo-task-manager": "*"
+  },
+  "peerDependenciesMeta": {
+    "expo-image-picker": {
+      "optional": true
+    },
+    "expo-task-manager": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3",
+    "@types/react": "~19.3.0"
+  }
+}

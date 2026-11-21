@@ -1,0 +1,14 @@
+{
+  "name": "halalgo",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "buyer": "npm --workspace apps/buyer start",
+    "courier": "npm --workspace apps/courier start",
+    "seller": "npm --workspace apps/seller start"
+  }
+}

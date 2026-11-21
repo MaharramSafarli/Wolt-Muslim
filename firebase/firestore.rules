@@ -1,0 +1,103 @@
+rules_version = '2';
+
+// Who can read/write what. Anything that changes money or order status goes
+// through Cloud Functions (functions/src), so clients never write orders directly.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isAdmin() { return signedIn() && me().role == 'ADMIN'; }
+    function isActiveCourier() { return signedIn() && me().role == 'COURIER' && me().status == 'ACTIVE'; }
+    function onlyChanges(fields) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields); }
+    function ownsStore(storeId) { return signedIn() && get(/databases/$(database)/documents/stores/$(storeId)).data.ownerId == request.auth.uid; }
+
+    // ---------- Users ----------
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      // Self sign-up: buyers are active immediately, couriers wait for admin approval.
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'phone', 'role', 'status', 'createdAt', 'pushToken'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2
+        && request.resource.data.phone is string
+        && ((request.resource.data.role == 'BUYER' && request.resource.data.status == 'ACTIVE')
+          || (request.resource.data.role == 'COURIER' && request.resource.data.status == 'PENDING'));
+      allow update: if signedIn() && request.auth.uid == uid && onlyChanges(['name', 'pushToken']);
+
+      match /addresses/{id} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
+      match /favorites/{storeId} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
+      match /notifications/{id} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow update: if signedIn() && request.auth.uid == uid && onlyChanges(['read']);
+      }
+    }
+
+    // ---------- Courier live status / GPS ----------
+    match /couriers/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid && me().role == 'COURIER'
+        && request.resource.data.isOnline == false;
+      allow update: if signedIn() && request.auth.uid == uid
+        && onlyChanges(['isOnline', 'lat', 'lng', 'heading', 'lastSeenAt', 'vehicle'])
+        && (request.resource.data.isOnline == false || me().status == 'ACTIVE');
+    }
+
+    // ---------- Stores & menus ----------
+    match /stores/{storeId} {
+      allow read: if resource.data.isActive == true || isAdmin()
+        || (signedIn() && resource.data.ownerId == request.auth.uid);
+      allow update: if (signedIn() && resource.data.ownerId == request.auth.uid
+          && onlyChanges(['name', 'description', 'tags', 'logoUrl', 'coverUrl', 'phone', 'address', 'lat', 'lng',
+                          'deliveryFee', 'minOrder', 'avgPrepMinutes', 'opensAt', 'closesAt', 'isOpen']))
+        || (isAdmin() && onlyChanges(['isActive', 'isOpen']));
+
+      match /categories/{id} {
+        allow read: if true;
+        allow write: if ownsStore(storeId) || isAdmin();
+      }
+      match /products/{id} {
+        allow read: if true;
+        allow write: if (ownsStore(storeId) || isAdmin())
+          && (request.resource == null || (request.resource.data.price is int && request.resource.data.price > 0));
+      }
+    }
+
+    // Menu search across all stores (buyer app)
+    match /{path=**}/products/{id} {
+      allow read: if true;
+    }
+
+    // ---------- Orders (written only by Cloud Functions) ----------
+    match /orders/{orderId} {
+      allow read: if signedIn() && (
+        resource.data.buyerId == request.auth.uid
+        || resource.data.sellerId == request.auth.uid
+        || resource.data.courierId == request.auth.uid
+        || (resource.data.courierId == null && resource.data.status in ['PREPARING', 'READY'] && isActiveCourier())
+        || isAdmin());
+    }
+
+    // ---------- "Become a partner" form ----------
+    match /partnerApplications/{id} {
+      allow create: if request.resource.data.status == 'NEW'
+        && request.resource.data.keys().hasOnly(['businessName', 'contactName', 'phone', 'email', 'address', 'category', 'message', 'status', 'createdAt'])
+        && request.resource.data.businessName is string && request.resource.data.businessName.size() >= 2
+        && request.resource.data.phone is string && request.resource.data.phone.size() >= 9;
+      allow read: if isAdmin();
+      allow update: if isAdmin() && onlyChanges(['status', 'adminNote', 'updatedAt']);
+    }
+
+    // ---------- Promo codes (validated by a function; managed by admin) ----------
+    match /promoCodes/{code} {
+      allow read, write: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

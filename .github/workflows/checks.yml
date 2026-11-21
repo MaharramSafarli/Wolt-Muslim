@@ -1,0 +1,30 @@
+# Type checks + the full order-flow test against the Firebase emulators.
+name: Checks
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Firebase functions + rules test (emulators)
+        working-directory: firebase
+        run: |
+          npm ci
+          npm ci --prefix functions
+          npm run build --prefix functions
+          npx firebase emulators:exec --project demo-halalgo --only auth,firestore,functions "npx tsx scripts/seed.ts && npx tsx scripts/e2e.ts"

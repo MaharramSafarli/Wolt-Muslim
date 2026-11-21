@@ -1,108 +1,144 @@
-# Halal Go — food & grocery delivery (working name)
+# Halal Go — delivery platform (working name)
 
-A delivery platform for Azerbaijan (Azerbaijani UI, AZN, cash payments) with one app
-for four kinds of users. After login, the app opens a different structure per role:
+Food and grocery delivery for Azerbaijan: Azerbaijani UI, AZN, cash payment, Google Maps, Firebase backend.
+**Three separate Android apps** share one codebase:
 
-| Role | Signs up how | What they get |
-|---|---|---|
-| **Buyer** | Self sign-up in the app | Discover restaurants & stores, cart, checkout, live order tracking |
-| **Courier** | Self sign-up → **admin approves** | Online switch, live GPS, delivery offers, navigation, earnings |
-| **Seller** | **Cannot sign up.** Fills "Tərəfdaş ol" (Become a partner) form / WhatsApp / call → admin creates the account | Live orders board, menu & photos, store settings, stats |
-| **Admin** | Created in the database | Partner requests, create sellers, approve couriers, stores, users, all orders, promo codes |
+| App | Package | Who | Sign-up |
+|---|---|---|---|
+| **Halal Go** | `az.halalgo.buyer` | Customers | Self sign-up (phone + password) |
+| **Halal Go Kuryer** | `az.halalgo.courier` | Couriers | Self sign-up → **admin approves** |
+| **Halal Go Biznes** | `az.halalgo.biznes` | Restaurants & shops, **and the admin** | **No sign-up.** Businesses use "Tərəfdaş ol" (form / WhatsApp / call); the admin creates their account |
+
+The admin logs into the **Biznes** app with the admin account and gets the admin panel
+(partner requests, create sellers, approve couriers, stores, users, promo codes, all orders).
 
 ## Repository layout
 
 ```
-backend/   Node.js + TypeScript API (Express, Prisma, PostgreSQL, Socket.IO)
-  prisma/schema.prisma   database tables
-  prisma/seed.ts         demo data (Baku restaurants, one user per role)
-  src/routes/            REST endpoints per role
-  src/services/          order lifecycle, courier dispatch, ETA, realtime, notifications
-  scripts/e2e.ts         end-to-end test of the full order flow
-app/       Expo (React Native) app — iOS, Android and web from one codebase
-  src/app/               screens (Expo Router): login, buyer/, courier/, seller/, admin/, order/[id]
-  src/components/        UI kit, map, order widgets
-  src/config.ts          app name, contact numbers, API URL, map provider
-  src/theme.ts           colours, fonts, spacing
+apps/buyer     Customer app       (Expo / React Native)
+apps/courier   Courier app        (+ background GPS)
+apps/seller    Seller + admin app
+packages/shared  Code used by all apps: Firebase connection, login, UI kit, Google map, order screens
+firebase/        Backend
+  firestore.rules         who can read/write what
+  functions/src/          Cloud Functions: place order, order status changes, notifications,
+                          live courier location → ETA, Google Routes/Places/Geocoding, admin actions
+  scripts/seed.ts         creates the admin (+ demo data)
+  scripts/e2e.ts          full order-flow test against the emulators
+.github/workflows/
+  android.yml             builds the 3 APKs on every push
+  checks.yml              type checks + backend test
+  firebase-deploy.yml     deploys the backend (run manually)
 ```
 
-## How an order flows
+## How an order works
 
 ```
-Buyer places order ──► PLACED ── seller notified (sound/vibration + push)
-Seller accepts + sets prep time ──► PREPARING ── buyer notified with ETA
-   └─► system offers the order to the nearest free online courier (30 s to accept, then next courier)
-Courier accepts ── buyer notified ("Kuryer təyin edildi")
-Seller marks ready ──► READY ── courier notified
-Courier picks up ──► PICKED_UP ── buyer notified ("Kuryer yoldadır")
-   └─► courier GPS streams every ~4 s; buyer sees the courier move on the map and the ETA update
-   └─► within 300 m: buyer notified ("Kuryer yaxınlaşır")
-Courier delivers, takes cash ──► DELIVERED ── buyer asked to rate
+Buyer places order (Cloud Function checks prices) ─► seller notified
+Seller accepts + prep time ─► buyer notified with ETA; nearest 5 online couriers notified
+Courier taps "Sifarişi götür" (first one wins) ─► buyer notified
+Seller marks ready ─► courier notified
+Courier picks up ─► buyer notified "Kuryer yoldadır"
+   courier GPS every ~5 s (also with the screen off) ─► buyer sees the courier move, ETA updates
+   within 300 m ─► "Kuryer yaxınlaşır"
+Courier delivers, takes cash ─► buyer asked to rate
 ```
 
-ETA = prep time + courier travel to store + travel to buyer (recomputed live from the courier's position).
-Delivery fee = store base fee + 0,50 ₼ per km after 2 km. Courier earning = delivery fee (min 1,50 ₼).
+ETA uses Google's road travel time (Routes API) from store to customer, adjusted live by the courier's position.
+Delivery fee = store base fee + 0,50 ₼ per km after 2 km.
 
-## Running locally
+---
 
-Requirements: Node 20+, PostgreSQL 16 (or Docker).
+## Setup (one time)
+
+### 1. Firebase project
+1. [console.firebase.google.com](https://console.firebase.google.com) → **Add project**.
+2. Upgrade to the **Blaze** (pay-as-you-go) plan — required for Cloud Functions. The free monthly quota covers a small launch.
+3. **Build → Authentication → Sign-in method → enable Email/Password** (the apps turn phone numbers into logins behind the scenes).
+4. **Build → Firestore Database → Create** (location: `eur3` or `europe-west3`).
+5. **Build → Storage → Get started** (store and product photos).
+6. **Project settings → Your apps → Add app → Web** → copy the config values (apiKey, authDomain, …).
+7. **Project settings → Your apps → Add app → Android** three times with the package names
+   `az.halalgo.buyer`, `az.halalgo.courier`, `az.halalgo.biznes`, then download **google-services.json**
+   (one file contains all three). This enables push notifications.
+
+### 2. Google Maps
+In [console.cloud.google.com](https://console.cloud.google.com) (same project as Firebase):
+1. **APIs & Services → Enable**: Maps SDK for Android, Routes API, Geocoding API, Places API (New).
+2. **Credentials → Create API key** → restrict to *Android apps* + *Maps SDK for Android* → this is `GOOGLE_MAPS_ANDROID_KEY`.
+3. **Create a second API key** → restrict to *Routes API, Geocoding API, Places API (New)* → this is the server key:
+   ```bash
+   cd firebase && npx firebase functions:secrets:set GOOGLE_MAPS_SERVER_KEY --project YOUR_PROJECT_ID
+   ```
+
+### 3. Deploy the backend
+Either from your computer:
+```bash
+cd firebase
+npm install && npm install --prefix functions
+npx firebase login
+npx firebase deploy --project YOUR_PROJECT_ID --only firestore,storage,functions
+```
+or from GitHub: add the secret `FIREBASE_SERVICE_ACCOUNT` (Firebase console → Project settings → Service accounts →
+Generate new private key → paste the whole JSON) and run **Actions → Deploy Firebase**.
+
+Create the admin account (and optionally demo restaurants):
+```bash
+cd firebase
+GOOGLE_APPLICATION_CREDENTIALS=service-account.json ADMIN_PHONE=+99450XXXXXXX ADMIN_PASSWORD='a-strong-password' \
+  npx tsx scripts/seed.ts            # add --demo for the sample Baku stores and test accounts
+```
+
+### 4. Build the Android apps (APK)
+In GitHub → **Settings → Secrets and variables → Actions**, add:
+
+| Secret | Value |
+|---|---|
+| `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_APP_ID` | from step 1.6 |
+| `GOOGLE_MAPS_ANDROID_KEY` | from step 2.2 |
+| `GOOGLE_SERVICES_JSON` | the whole content of google-services.json |
+
+Every push then builds three APKs: **Actions → Android APKs → latest run → Artifacts**
+(`halalgo-buyer-apk`, `halalgo-courier-apk`, `halalgo-seller-apk`). Unzip and install on a phone
+(allow "install unknown apps"). Re-run the workflow after changing secrets.
+
+> These APKs are signed with a debug key — fine for testing and sharing. For Google Play, create an upload key and
+> build an `.aab` (`./gradlew bundleRelease`) or use EAS Build; Play also asks for a background-location
+> declaration for the courier app.
+
+---
+
+## Local development
 
 ```bash
-# 1. Database
-docker compose up -d
+npm install                       # installs all apps + shared package
+cp .env.example .env              # fill in Firebase + Maps values
 
-# 2. Backend
-cd backend
-cp .env.example .env          # set JWT_SECRET for anything beyond local dev
-npm install
-npx prisma migrate deploy
-npm run db:seed               # demo data
-npm run dev                   # API on http://localhost:4000
-npm run e2e                   # optional: tests the whole order flow (API must be running)
+# Backend on your computer (no Firebase project needed):
+cd firebase && npm install && npm install --prefix functions && npm run build --prefix functions
+npx firebase emulators:start --project demo-halalgo     # in another terminal: npx tsx scripts/seed.ts
+#   then set FIREBASE_EMULATOR_HOST=<your computer's LAN IP> in .env
 
-# 3. App (new terminal)
-cd app
-npm install
-npm run web                   # opens in the browser
-npm start                     # then scan the QR code with Expo Go on your phone
+# Run an app on an Android phone/emulator (needs Android Studio):
+cd apps/buyer && npx expo run:android
 ```
 
-On a phone, the app reaches the API on the same computer automatically (same Wi-Fi).
-To point it elsewhere: `EXPO_PUBLIC_API_URL=https://api.example.az npm start`.
+Tests: `cd firebase && npm test` (rules + full order flow on the emulators) · `npm run typecheck` (all apps).
 
-### Demo accounts (after `npm run db:seed`)
+Demo accounts (emulator or `seed.ts --demo`):
 
 | Role | Phone | Password |
 |---|---|---|
-| Admin | +994 50 000 00 00 | admin123 |
+| Admin | +994 50 000 00 00 | admin123 (emulator only) |
 | Buyer | +994 50 111 11 11 | buyer123 |
-| Courier (approved) | +994 50 222 22 22 | courier123 |
-| Courier (waiting approval) | +994 50 222 22 23 | courier123 |
-| Seller — Nəfis Kabab | +994 55 333 33 30 | seller123 |
-| Other sellers | +994 55 333 33 31 … 35 | seller123 |
+| Courier | +994 50 222 22 22 | courier123 |
+| Seller (Nəfis Kabab) | +994 55 333 33 30 | seller123 |
 
-Promo code: `XOSGELDIN` (20 % off orders from 10 ₼).
+Promo code `XOSGELDIN` = 20 % off from 10 ₼.
 
-## Things to change later
-
-- **App name**: `APP_NAME` in `app/src/config.ts` and `name` in `app/app.json`. Replace `app/assets/` icons.
-- **Partner contact numbers**: `PARTNER_CONTACT` in `app/src/config.ts`.
-- **Colours**: `app/src/theme.ts`.
-- **Maps → Google**: all screens use `AppMap` from `app/src/components/map`. Add a Google
-  implementation there (e.g. `react-native-maps` with `PROVIDER_GOOGLE` on mobile, Google Maps JS on web),
-  export it from `map/index.ts`, and set `MAP_PROVIDER = 'google'`. Address lookup is in `app/src/lib/geo.ts`
-  (`reverseGeocode`) — swap Nominatim for the Google Geocoding API. No screen code changes.
-- **Map tiles in production**: the public OpenStreetMap tile server is for light use only; set
-  `EXPO_PUBLIC_TILE_URL` to a tile provider (MapTiler, Stadia, Carto…) before launch.
-- **Card payments**: `PaymentMethod` enum in the schema has only `CASH`; add a provider (e.g. a local
-  bank's e-commerce gateway) when ready.
-
-## Before going live
-
-- **Push notifications on phones** need an Expo project: run `npx eas-cli init` in `app/` (adds the
-  project ID), then build with EAS. In-app notifications work without it.
-- **Background GPS for couriers** (tracking with the screen off) needs a development build and
-  `expo-task-manager`; the current version tracks while the courier app is open.
-- **SMS login codes** instead of passwords need an SMS provider.
-- **Image uploads** are stored on the API server's disk (`backend/uploads`); move to S3/Cloudinary for production.
-- Set a strong `JWT_SECRET`, run the API behind HTTPS, and use `npx prisma migrate deploy` on the server.
+## Changing things later
+- **Brand name**: `BRAND` in `packages/shared/src/config.ts` and `name` in each `apps/*/app.config.js`. Icons: `apps/*/assets/`.
+- **Partner contacts** (WhatsApp/phone/email): `PARTNER_CONTACT` in `packages/shared/src/config.ts`.
+- **Colours**: `packages/shared/src/theme.ts`.
+- **Delivery fee / courier pay / search radius**: `firebase/functions/src/lib/config.ts` (and the matching fee formula in `packages/shared/src/geo.ts` for display).
+- **Card payments**: currently cash only (`paymentMethod: 'CASH'`); add a payment provider in `placeOrder` when ready.
