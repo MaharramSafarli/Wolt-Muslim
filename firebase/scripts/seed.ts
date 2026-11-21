@@ -17,9 +17,14 @@ initializeApp(emulator ? { projectId: process.env.GCLOUD_PROJECT ?? 'demo-halalg
 const db = getFirestore();
 const auth = getAuth();
 
-const phoneToEmail = (p: string) => `${p.replace('+', '')}@phone.halalgo.app`;
+const normalizePhone = (s: string) => {
+  const t = s.replace(/[\s\-()]/g, '');
+  return t.startsWith('+') ? t : t.startsWith('994') ? `+${t}` : t.startsWith('0') ? `+994${t.slice(1)}` : `+994${t}`;
+};
+const phoneToEmail = (p: string) => `${normalizePhone(p).slice(1)}@phone.halalgo.app`;
 
-async function user(phone: string, password: string, name: string, role: string, status = 'ACTIVE') {
+async function user(rawPhone: string, password: string, name: string, role: string, status = 'ACTIVE') {
+  const phone = normalizePhone(rawPhone);
   const email = phoneToEmail(phone);
   let uid: string;
   try {
@@ -48,7 +53,7 @@ const stores: { name: string; description: string; type: 'RESTAURANT' | 'STORE';
 ];
 
 async function main() {
-  const adminPhone = process.env.ADMIN_PHONE ?? '+994500000000';
+  const adminPhone = normalizePhone(process.env.ADMIN_PHONE ?? '+994500000000');
   const adminPassword = process.env.ADMIN_PASSWORD ?? 'admin123';
   if (!emulator && !process.env.ADMIN_PASSWORD) throw new Error('Set ADMIN_PASSWORD for a real project');
   await user(adminPhone, adminPassword, 'Admin', 'ADMIN');

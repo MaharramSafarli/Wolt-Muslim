@@ -1,28 +1,60 @@
-# Deploys security rules, indexes, storage rules and Cloud Functions.
-# Run manually: GitHub → Actions → "Deploy Firebase" → Run workflow.
+# Deploys the backend: security rules, indexes, storage rules, Cloud Functions,
+# the Google Maps server key, and creates the admin account.
+# Run: GitHub → Actions → "Deploy Firebase" → Run workflow.
 name: Deploy Firebase
 
 on:
   workflow_dispatch:
+    inputs:
+      demo:
+        description: 'Also add demo restaurants and test accounts'
+        type: boolean
+        default: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      PROJECT: ${{ secrets.FIREBASE_PROJECT_ID }}
+      GOOGLE_APPLICATION_CREDENTIALS: ${{ github.workspace }}/../sa.json
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Service account
+
+      - name: Check secrets
         env:
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
-      - name: Deploy
+        run: |
+          [ -n "$PROJECT" ] || { echo "::error::Add the FIREBASE_PROJECT_ID secret"; exit 1; }
+          [ -n "$SA" ] || { echo "::error::Add the FIREBASE_SERVICE_ACCOUNT secret"; exit 1; }
+          printf '%s' "$SA" > "$GOOGLE_APPLICATION_CREDENTIALS"
+
+      - name: Install
         working-directory: firebase
-        env:
-          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
         run: |
           npm ci
           npm ci --prefix functions
-          npx firebase deploy --project "${{ secrets.FIREBASE_PROJECT_ID }}" --only firestore,storage,functions --force --non-interactive
+
+      - name: Save Google Maps server key
+        working-directory: firebase
+        env:
+          KEY: ${{ secrets.GOOGLE_MAPS_SERVER_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::Add the GOOGLE_MAPS_SERVER_KEY secret"; exit 1; fi
+          printf '%s' "$KEY" | npx firebase functions:secrets:set GOOGLE_MAPS_SERVER_KEY --project "$PROJECT" --data-file - --non-interactive --force
+
+      - name: Deploy rules, indexes and functions
+        working-directory: firebase
+        run: npx firebase deploy --project "$PROJECT" --only firestore,storage,functions --force --non-interactive
+
+      - name: Create admin account
+        working-directory: firebase
+        env:
+          ADMIN_PHONE: ${{ secrets.ADMIN_PHONE }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: |
+          if [ -z "$ADMIN_PHONE" ] || [ -z "$ADMIN_PASSWORD" ]; then echo "ADMIN_PHONE / ADMIN_PASSWORD not set — skipping"; exit 0; fi
+          npx tsx scripts/seed.ts ${{ inputs.demo && '--demo' || '' }}

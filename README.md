@@ -55,7 +55,7 @@ Delivery fee = store base fee + 0,50 ₼ per km after 2 km.
 1. [console.firebase.google.com](https://console.firebase.google.com) → **Add project**.
 2. Upgrade to the **Blaze** (pay-as-you-go) plan — required for Cloud Functions. The free monthly quota covers a small launch.
 3. **Build → Authentication → Sign-in method → enable Email/Password** (the apps turn phone numbers into logins behind the scenes).
-4. **Build → Firestore Database → Create** (location: `eur3` or `europe-west3`).
+4. **Build → Firestore Database → Create** — location **`eur3 (Europe)`** (must be eur3: the functions run in europe-west1).
 5. **Build → Storage → Get started** (store and product photos).
 6. **Project settings → Your apps → Add app → Web** → copy the config values (apiKey, authDomain, …).
 7. **Project settings → Your apps → Add app → Android** three times with the package names
@@ -71,23 +71,15 @@ In [console.cloud.google.com](https://console.cloud.google.com) (same project as
    cd firebase && npx firebase functions:secrets:set GOOGLE_MAPS_SERVER_KEY --project YOUR_PROJECT_ID
    ```
 
-### 3. Deploy the backend
-Either from your computer:
-```bash
-cd firebase
-npm install && npm install --prefix functions
-npx firebase login
-npx firebase deploy --project YOUR_PROJECT_ID --only firestore,storage,functions
-```
-or from GitHub: add the secret `FIREBASE_SERVICE_ACCOUNT` (Firebase console → Project settings → Service accounts →
-Generate new private key → paste the whole JSON) and run **Actions → Deploy Firebase**.
-
-Create the admin account (and optionally demo restaurants):
-```bash
-cd firebase
-GOOGLE_APPLICATION_CREDENTIALS=service-account.json ADMIN_PHONE=+99450XXXXXXX ADMIN_PASSWORD='a-strong-password' \
-  npx tsx scripts/seed.ts            # add --demo for the sample Baku stores and test accounts
-```
+### 3. Deploy the backend (from GitHub, nothing to install)
+1. Firebase console → ⚙️ Project settings → **Service accounts** → *Generate new private key* (downloads a JSON file).
+2. Google Cloud console → **IAM** → find `firebase-adminsdk-…@…` → ✏️ → add role **Owner**
+   (needed to deploy functions; keep that JSON file private).
+3. GitHub → Settings → Secrets and variables → Actions → add:
+   `FIREBASE_SERVICE_ACCOUNT` (whole JSON file content), `FIREBASE_PROJECT_ID`, `GOOGLE_MAPS_SERVER_KEY`,
+   `ADMIN_PHONE` (your number), `ADMIN_PASSWORD` (strong password).
+4. GitHub → **Actions → Deploy Firebase → Run workflow** (tick "demo" only if you want sample restaurants with
+   test passwords). The very first deploy sometimes fails while Google enables services — wait 5 minutes and run it again.
 
 ### 4. Build the Android apps (APK)
 In GitHub → **Settings → Secrets and variables → Actions**, add:
