@@ -30,7 +30,7 @@ Code is on branch `ccr-1c35f63c-a56hed` (the repo's only/default branch).
 - Photos: optional free Cloudinary unsigned upload (`packages/shared/src/photos.ts`).
 - CI (GitHub Actions): `android.yml` builds 3 APKs (expo prebuild + gradle, artifacts `halalgo-*-apk`),
   `checks.yml` typecheck + emulator test, `firebase-deploy.yml` deploys rules + creates admin via secrets.
-  Last known: Checks green on commit 463d4fd; Android APKs run 46259555496 was in progress.
+  Last known: commit 463d4fd — Checks green and Android APKs green (run 46259555496, all 3 APKs built).
 
 ## Layout
 ```
