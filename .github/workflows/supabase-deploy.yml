@@ -31,7 +31,7 @@ jobs:
           cache: npm
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.4.0  # pinned: "latest" hits GitHub API rate limits
 
       - name: Check secrets
         run: |
