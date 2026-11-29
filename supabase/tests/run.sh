@@ -46,17 +46,24 @@ for f in ../migrations/*.sql; do "${PSQL[@]}" -f "$f"; done
 
 docker compose up -d --quiet-pull rest gateway >/dev/null 2>&1
 docker compose restart rest storage >/dev/null 2>&1  # reload the schema cache
+docker compose restart gateway >/dev/null 2>&1        # nginx must pick up the restarted services' addresses
 
 echo "▶ starting Edge Functions (Deno)…"
 (cd "$ROOT/supabase" && SUPABASE_URL="$SUPABASE_URL" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" PUSH_SECRET=test-secret \
   npx --yes deno@2.9.6 run --quiet --allow-net --allow-env --allow-read tests/functions-server.ts) &
 FN_PID=$!
 
-for _ in $(seq 1 60); do
-  curl -sf "$SUPABASE_URL/rest/v1/stores?select=id" -H "apikey: $ANON_KEY" >/dev/null 2>&1 \
-    && curl -s -o /dev/null -w '%{http_code}' -X POST "$SUPABASE_URL/functions/v1/push" 2>/dev/null | grep -q 401 && break
+ready=""
+for i in $(seq 1 120); do
+  rest=$(curl -s -o /dev/null -w '%{http_code}' "$SUPABASE_URL/rest/v1/stores?select=id" -H "apikey: $ANON_KEY" || true)
+  auth=$(curl -s -o /dev/null -w '%{http_code}' "$SUPABASE_URL/auth/v1/health" || true)
+  fn=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$SUPABASE_URL/functions/v1/push" || true)
+  if [ "$rest" = 200 ] && [ "$auth" = 200 ] && [ "$fn" = 401 ]; then ready=1; break; fi
+  # the REST API sometimes starts before the schema is in place: restart it once
+  if [ "$i" = 30 ] && [ "$rest" != 200 ]; then docker compose restart rest >/dev/null 2>&1; docker compose restart gateway >/dev/null 2>&1; fi
   sleep 2
 done
+[ -n "$ready" ] || { echo "local Supabase did not start (rest=$rest auth=$auth functions=$fn)"; docker compose logs --tail 30 rest auth; exit 1; }
 
 echo "▶ seeding demo data…"
 cd "$ROOT/supabase"
