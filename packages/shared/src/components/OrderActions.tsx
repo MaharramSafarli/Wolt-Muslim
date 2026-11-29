@@ -1,23 +1,28 @@
+import { collection, query } from 'firebase/firestore';
 import { useState } from 'react';
 import { Alert, Linking, Text, View } from 'react-native';
-import { call } from '../firebase';
+import { useAuth } from '../auth';
+import { db, errorMessage } from '../firebase';
 import { azn } from '../format';
+import { useQueryDocs } from '../hooks';
+import { orderAction, rateOrder, type OrderAction } from '../ops';
+import type { Product } from '../types';
 import { colors, font, space } from '../theme';
 import type { Order, WithId } from '../types';
 import { Button, Chip, ErrorText, Input, Row } from './ui';
 
-/** Runs an order action on the server (status changes are only done by Cloud Functions). */
+/** Runs an order status change (checked by the Firestore security rules). */
 export function useOrderAction() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  const run = async (data: Record<string, unknown>) => {
+  const run = async (orderId: string, a: OrderAction) => {
     setPending(true);
     setError(null);
     try {
-      await call('orderAction', data);
+      await orderAction(db, orderId, a);
       return true;
     } catch (e) {
-      setError(e as Error);
+      setError(new Error(errorMessage(e)));
       return false;
     } finally {
       setPending(false);
@@ -34,8 +39,22 @@ export const confirmAsk = (title: string, msg: string, onYes: () => void) =>
 
 const PREP_OPTIONS = [10, 15, 20, 30, 45];
 
+/**
+ * Without a server, prices are copied into the order by the customer's app.
+ * The restaurant app compares them with its current menu and warns about any difference.
+ */
+function usePriceCheck(order: WithId<Order>) {
+  const { data: products, loading } = useQueryDocs<Product>(order.status === 'PLACED' ? query(collection(db, `stores/${order.storeId}/products`)) : null, `price-check-${order.storeId}-${order.status}`);
+  if (loading || order.status !== 'PLACED') return null;
+  const problems = order.items.filter((i) => products.find((p) => p.id === i.productId)?.price !== i.price);
+  const subtotal = order.items.reduce((s, i) => s + i.price * i.quantity, 0);
+  if (subtotal !== order.subtotal || order.total !== order.subtotal + order.deliveryFee - order.discount) problems.push(order.items[0]);
+  return problems.length ? problems : null;
+}
+
 export function SellerOrderActions({ order }: { order: WithId<Order> }) {
   const a = useOrderAction();
+  const priceProblems = usePriceCheck(order);
   const [prep, setPrep] = useState(15);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
@@ -47,13 +66,18 @@ export function SellerOrderActions({ order }: { order: WithId<Order> }) {
           <Input placeholder="Səbəb (məs. məhsul bitib)" value={reason} onChangeText={setReason} />
           <Row gap={space.sm}>
             <Button title="Geri" variant="secondary" size="md" style={{ flex: 1 }} onPress={() => setRejecting(false)} />
-            <Button title="Rədd et" variant="danger" size="md" style={{ flex: 1 }} loading={a.pending} disabled={reason.trim().length < 2} onPress={() => a.run({ action: 'reject', orderId: order.id, reason })} />
+            <Button title="Rədd et" variant="danger" size="md" style={{ flex: 1 }} loading={a.pending} disabled={reason.trim().length < 2} onPress={() => a.run(order.id, { action: 'reject', reason })} />
           </Row>
           <ErrorText error={a.error} />
         </View>
       );
     return (
       <View>
+        {priceProblems && (
+          <Text style={{ color: colors.danger, fontWeight: '700', marginBottom: space.sm }}>
+            ⚠️ Qiymətlər menyunuzla uyğun gəlmir ({priceProblems.map((i) => i.name).join(', ')}). Yoxlamadan qəbul etməyin.
+          </Text>
+        )}
         <Text style={[font.small, { marginBottom: space.sm }]}>Hazırlanma vaxtı</Text>
         <Row gap={space.sm} style={{ flexWrap: 'wrap', marginBottom: space.md }}>
           {PREP_OPTIONS.map((p) => (
@@ -62,7 +86,7 @@ export function SellerOrderActions({ order }: { order: WithId<Order> }) {
         </Row>
         <Row gap={space.sm}>
           <Button title="Rədd et" variant="danger" size="md" style={{ flex: 1 }} onPress={() => setRejecting(true)} />
-          <Button title="Qəbul et" size="md" style={{ flex: 2 }} loading={a.pending} onPress={() => a.run({ action: 'accept', orderId: order.id, prepMinutes: prep })} />
+          <Button title="Qəbul et" size="md" style={{ flex: 2 }} loading={a.pending} onPress={() => a.run(order.id, { action: 'accept', prepMinutes: prep })} />
         </Row>
         <ErrorText error={a.error} />
       </View>
@@ -71,7 +95,7 @@ export function SellerOrderActions({ order }: { order: WithId<Order> }) {
   if (order.status === 'PREPARING')
     return (
       <View>
-        <Button title="Sifariş hazırdır" variant="success" size="md" icon="checkmark" loading={a.pending} onPress={() => a.run({ action: 'ready', orderId: order.id })} />
+        <Button title="Sifariş hazırdır" variant="success" size="md" icon="checkmark" loading={a.pending} onPress={() => a.run(order.id, { action: 'ready' })} />
         <ErrorText error={a.error} />
       </View>
     );
@@ -98,7 +122,7 @@ export function CourierOrderActions({ order }: { order: WithId<Order> }) {
           variant={order.status === 'READY' ? 'primary' : 'secondary'}
           size="md"
           loading={a.pending}
-          onPress={() => a.run({ action: 'pickedUp', orderId: order.id })}
+          onPress={() => a.run(order.id, { action: 'pickedUp' })}
         />
       )}
       {order.status === 'PICKED_UP' && (
@@ -108,7 +132,7 @@ export function CourierOrderActions({ order }: { order: WithId<Order> }) {
           icon="checkmark-done"
           size="md"
           loading={a.pending}
-          onPress={() => confirmAsk('Çatdırıldı?', `Müştəridən ${azn(order.total)} nağd aldınız?`, () => a.run({ action: 'delivered', orderId: order.id }))}
+          onPress={() => confirmAsk('Çatdırıldı?', `Müştəridən ${azn(order.total)} nağd aldınız?`, () => a.run(order.id, { action: 'delivered' }))}
         />
       )}
       <ErrorText error={a.error} />
@@ -118,9 +142,10 @@ export function CourierOrderActions({ order }: { order: WithId<Order> }) {
 
 export function CancelOrderButton({ order }: { order: WithId<Order> }) {
   const a = useOrderAction();
+  const by = useAuth((s) => (s.user?.role === 'ADMIN' ? 'ADMIN' : 'BUYER'));
   return (
     <View>
-      <Button title="Sifarişi ləğv et" variant="danger" size="md" loading={a.pending} onPress={() => confirmAsk('Sifarişi ləğv et?', 'Bu əməliyyatı geri qaytarmaq olmur.', () => a.run({ action: 'cancel', orderId: order.id }))} />
+      <Button title="Sifarişi ləğv et" variant="danger" size="md" loading={a.pending} onPress={() => confirmAsk('Sifarişi ləğv et?', 'Bu əməliyyatı geri qaytarmaq olmur.', () => a.run(order.id, { action: 'cancel', by }))} />
       <ErrorText error={a.error} />
     </View>
   );
@@ -146,9 +171,9 @@ export function RateOrder({ order }: { order: WithId<Order> }) {
     setPending(true);
     setError(null);
     try {
-      await call('rateOrder', { orderId: order.id, storeRating: store, courierRating: courier || undefined, comment: comment || undefined });
+      await rateOrder(db, order.id, { storeRating: store, courierRating: courier || undefined, comment: comment || undefined });
     } catch (e) {
-      setError(e as Error);
+      setError(new Error(errorMessage(e)));
     } finally {
       setPending(false);
     }

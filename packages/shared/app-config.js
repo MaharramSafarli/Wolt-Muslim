@@ -29,12 +29,10 @@ function loadRootEnv() {
 module.exports = function makeConfig(o) {
   loadRootEnv();
   const env = process.env;
-  const googleServices = env.GOOGLE_SERVICES_JSON || path.join(ROOT, 'google-services.json');
   const emulatorHost = env.FIREBASE_EMULATOR_HOST || undefined;
 
   const plugins = [
     'expo-router',
-    ['react-native-maps', { androidGoogleMapsApiKey: env.GOOGLE_MAPS_ANDROID_KEY || '' }],
     ['expo-notifications', { color: '#009DE0', defaultChannel: 'orders' }],
     ...(o.plugins || []),
   ];
@@ -59,8 +57,6 @@ module.exports = function makeConfig(o) {
           backgroundImage: './assets/android-icon-background.png',
           monochromeImage: './assets/android-icon-monochrome.png',
         },
-        // Needed for Firebase Cloud Messaging (push). Download from Firebase console.
-        ...(fs.existsSync(googleServices) ? { googleServicesFile: googleServices } : {}),
         permissions: ['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', ...(o.permissions || [])],
         // Added by default libraries but not used by these apps
         blockedPermissions: ['android.permission.SYSTEM_ALERT_WINDOW', 'android.permission.READ_EXTERNAL_STORAGE', 'android.permission.WRITE_EXTERNAL_STORAGE'],
@@ -70,6 +66,8 @@ module.exports = function makeConfig(o) {
       extra: {
         router: {},
         emulatorHost,
+        mapTilesUrl: env.MAP_TILES_URL || undefined,
+        cloudinary: { cloudName: env.CLOUDINARY_CLOUD_NAME || undefined, uploadPreset: env.CLOUDINARY_UPLOAD_PRESET || undefined },
         firebase: {
           apiKey: env.FIREBASE_API_KEY,
           authDomain: env.FIREBASE_AUTH_DOMAIN,

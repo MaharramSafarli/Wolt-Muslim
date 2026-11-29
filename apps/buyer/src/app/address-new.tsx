@@ -3,12 +3,12 @@ import { router } from 'expo-router';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { AppMap, Button, Chip, DEFAULT_LOCATION, ErrorText, Input, Row, Screen, call, colors, db, font, space, useAuth } from '@halalgo/shared';
+import { AppMap, Button, Chip, DEFAULT_LOCATION, ErrorText, Input, Row, Screen, colors, db, font, reverseGeocode, searchPlaces, space, useAuth, type PlaceResult } from '@halalgo/shared';
 import { useDelivery } from '@/store/delivery';
 
-type Suggestion = { placeId: string; text: string; secondary: string };
+type Suggestion = PlaceResult;
 
-/** Pick an address: search (Google Places), use GPS, or tap the Google map. */
+/** Pick an address: search, use GPS, or tap the map (free OpenStreetMap services). */
 export default function NewAddress() {
   const uid = useAuth((s) => s.user?.id);
   const setLocation = useDelivery((s) => s.setLocation);
@@ -25,10 +25,8 @@ export default function NewAddress() {
 
   const pick = async (p: { lat: number; lng: number }) => {
     setPoint(p);
-    try {
-      const r = await call<{ address: string | null }>('maps', { op: 'reverse', ...p });
-      if (r.address) setStreet(r.address);
-    } catch {}
+    const address = await reverseGeocode(p);
+    if (address) setStreet(address);
   };
 
   const useMyLocation = async () => {
@@ -57,10 +55,7 @@ export default function NewAddress() {
     }
     if (search.trim().length < 3) return setSuggestions([]);
     const t = setTimeout(async () => {
-      try {
-        const r = await call<{ results: Suggestion[] }>('maps', { op: 'autocomplete', input: search, ...point });
-        setSuggestions(r.results);
-      } catch {}
+      setSuggestions(await searchPlaces(search, point));
     }, 350);
     return () => clearTimeout(t);
   }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -69,11 +64,8 @@ export default function NewAddress() {
     setSuggestions([]);
     skipSearch.current = true;
     setSearch(s.text);
-    const r = await call<{ place: { lat: number; lng: number; address: string } | null }>('maps', { op: 'place', placeId: s.placeId });
-    if (r.place) {
-      setPoint({ lat: r.place.lat, lng: r.place.lng });
-      setStreet(r.place.address || s.text);
-    }
+    setPoint({ lat: s.lat, lng: s.lng });
+    setStreet([s.text, s.secondary].filter(Boolean).join(', '));
   };
 
   const save = async () => {
@@ -97,7 +89,7 @@ export default function NewAddress() {
       <View style={{ paddingHorizontal: space.lg, paddingBottom: space.sm }}>
         <Input placeholder="🔎 Ünvan axtar (küçə, bina, yer)" value={search} onChangeText={setSearch} />
         {suggestions.map((s) => (
-          <Pressable key={s.placeId} onPress={() => choose(s)} style={{ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+          <Pressable key={s.id} onPress={() => choose(s)} style={{ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border }}>
             <Text style={font.body}>{s.text}</Text>
             {s.secondary ? <Text style={font.small}>{s.secondary}</Text> : null}
           </Pressable>

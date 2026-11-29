@@ -1,4 +1,4 @@
-# Type checks + the full order-flow test against the Firebase emulators.
+# Type checks + the full order-flow and security-rules test on the Firebase emulators.
 name: Checks
 
 on:
@@ -21,10 +21,8 @@ jobs:
           java-version: 21
       - run: npm ci
       - run: npm run typecheck
-      - name: Firebase functions + rules test (emulators)
+      - name: Security rules + order flow (emulators)
         working-directory: firebase
         run: |
           npm ci
-          npm ci --prefix functions
-          npm run build --prefix functions
-          npx firebase emulators:exec --project demo-halalgo --only auth,firestore,functions "npx tsx scripts/seed.ts && npx tsx scripts/e2e.ts"
+          npx firebase emulators:exec --project demo-halalgo --only auth,firestore "npx tsx scripts/seed.ts && npx tsx scripts/e2e.ts"

@@ -1,28 +1,36 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
-import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { auth, db } from '@halalgo/shared';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { auth, db, pushCourierLocation, type Order } from '@halalgo/shared';
 
 /**
- * While the courier is online, GPS is sent to Firestore every few seconds — also with the
- * screen off (Android foreground service with a persistent notification).
- * A Cloud Function copies it onto the courier's active orders for live tracking.
+ * While the courier is online, GPS goes to Firestore every few seconds — also with the screen
+ * off (Android foreground service with a persistent notification). It is written to the
+ * courier's profile and onto their active order, which the customer is watching live.
  */
 export const LOCATION_TASK = 'courier-location';
+
+let active: (Order & { id: string })[] = [];
+let unsubActive: (() => void) | null = null;
+
+function watchActiveOrders(uid: string) {
+  unsubActive?.();
+  unsubActive = onSnapshot(
+    query(collection(db, 'orders'), where('courierId', '==', uid), where('status', 'in', ['PREPARING', 'READY', 'PICKED_UP'])),
+    (s) => (active = s.docs.map((d) => ({ id: d.id, ...(d.data() as Order) }))),
+    () => {},
+  );
+}
 
 let lastSent = 0;
 async function send(loc: Location.LocationObject) {
   const uid = auth.currentUser?.uid;
   if (!uid) return;
   const now = Date.now();
-  if (now - lastSent < 4000) return; // at most every 4 s
+  if (now - lastSent < 5000) return; // at most every 5 s (keeps within the free Firestore quota)
   lastSent = now;
-  await updateDoc(doc(db, 'couriers', uid), {
-    lat: loc.coords.latitude,
-    lng: loc.coords.longitude,
-    heading: loc.coords.heading ?? null,
-    lastSeenAt: serverTimestamp(),
-  }).catch(() => {});
+  if (!unsubActive) watchActiveOrders(uid);
+  await pushCourierLocation(db, uid, { lat: loc.coords.latitude, lng: loc.coords.longitude, heading: loc.coords.heading ?? null }, active).catch(() => {});
 }
 
 TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, async ({ data, error }) => {
@@ -32,10 +40,12 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, 
 
 let foregroundSub: Location.LocationSubscription | null = null;
 
-/** Returns an error message if location can't be shared, otherwise null. */
+/** Returns a note for the courier if tracking is limited, otherwise null. */
 export async function startTracking(): Promise<string | null> {
   const fg = await Location.requestForegroundPermissionsAsync();
   if (fg.status !== 'granted') return 'Məkan icazəsi verilməyib. Sifariş almaq üçün məkan lazımdır.';
+  const uid = auth.currentUser?.uid;
+  if (uid) watchActiveOrders(uid);
 
   const first = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }).catch(() => null);
   if (first) {
@@ -59,7 +69,6 @@ export async function startTracking(): Promise<string | null> {
     }
     return null;
   }
-  // No "Allow all the time": track only while the app is open
   foregroundSub?.remove();
   foregroundSub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.High, timeInterval: 5000, distanceInterval: 15 }, send);
   return 'Ekran bağlı olanda da işləməsi üçün məkan icazəsində "Həmişə icazə ver" seçin.';
@@ -68,6 +77,8 @@ export async function startTracking(): Promise<string | null> {
 export async function stopTracking() {
   foregroundSub?.remove();
   foregroundSub = null;
+  unsubActive?.();
+  unsubActive = null;
   if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK).catch(() => false)) {
     await Location.stopLocationUpdatesAsync(LOCATION_TASK);
   }

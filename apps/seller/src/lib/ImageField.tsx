@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { ErrorText, StoreImage, colors, font, radius, space } from '@halalgo/shared';
+import { CLOUDINARY, ErrorText, StoreImage, colors, font, radius, space } from '@halalgo/shared';
 import { pickAndUpload } from './upload';
 
 export function ImageField({ label, value, onChange, storeId, aspect = [4, 3], height = 160 }: { label: string; value: string | null; onChange: (url: string | null) => void; storeId: string; aspect?: [number, number]; height?: number }) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  if (!CLOUDINARY) return null; // photo uploads not set up (see README) — placeholders are shown
   const pick = async () => {
     setError(null);
     setUploading(true);

@@ -21,13 +21,13 @@
     "expo-location": "*",
     "expo-notifications": "*",
     "expo-device": "*",
-    "react-native-maps": "*",
     "@react-native-async-storage/async-storage": "*",
     "@expo/vector-icons": "*",
     "expo-haptics": "*",
     "expo-build-properties": "*",
     "expo-image-picker": "*",
-    "expo-task-manager": "*"
+    "expo-task-manager": "*",
+    "react-native-webview": "*"
   },
   "peerDependenciesMeta": {
     "expo-image-picker": {
@@ -39,6 +39,7 @@
   },
   "devDependencies": {
     "typescript": "~6.0.3",
-    "@types/react": "~19.3.0"
+    "@types/react": "~19.3.0",
+    "leaflet": "1.9.4"
   }
 }

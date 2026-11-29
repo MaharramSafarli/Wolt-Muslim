@@ -1,9 +1,10 @@
 import { collection, doc, query, updateDoc, where } from 'firebase/firestore';
-import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AppState, Text, View } from 'react-native';
 import {
   AppMap, Button, Card, CourierOrderActions, Empty, ErrorText, NotificationBell, OrderCard, Row, Screen, Toggle, azn, colors, db, distanceKm,
-  font, radius, space, useAuth, useDoc, useOrderAction, useQueryDocs, type Courier, type MapMarker, type Order, type WithId,
+  errorMessage, font, hasActiveDelivery, radius, showPhoneNotification, space, useAuth, useDoc, useNotifications, useOrderAction, useQueryDocs,
+  type Courier, type MapMarker, type Order, type WithId,
 } from '@halalgo/shared';
 import { startTracking, stopTracking } from '../../location';
 
@@ -41,7 +42,7 @@ export default function CourierHome() {
         setGpsNote(null);
       }
     } catch (e) {
-      setGpsNote((e as Error).message);
+      setGpsNote(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -55,6 +56,7 @@ export default function CourierHome() {
     );
 
   const pos = me?.lat != null && me?.lng != null ? { lat: me.lat, lng: me.lng } : null;
+  usePoolAlerts(pool.filter((o) => !pos || distanceKm(pos, o.store) <= POOL_RADIUS_KM));
   const nearby = pool
     .map((o) => ({ o, km: pos ? distanceKm(pos, o.store) : null }))
     .filter((x) => x.km == null || x.km <= POOL_RADIUS_KM)
@@ -102,7 +104,7 @@ export default function CourierHome() {
           {nearby.length === 0 ? (
             <Empty icon="radio-outline" title="Sifariş gözlənilir…" text="Yeni sifariş olanda bildiriş alacaqsınız." />
           ) : (
-            nearby.map(({ o, km }) => <PoolCard key={o.id} order={o} km={km} />)
+            nearby.map(({ o, km }) => <PoolCard key={o.id} order={o} km={km} me={me} />)
           )}
         </>
       )}
@@ -110,8 +112,35 @@ export default function CourierHome() {
   );
 }
 
-function PoolCard({ order, km }: { order: WithId<Order>; km: number | null }) {
+/** Alerts the courier about orders that just appeared nearby (banner, or phone notification in the background). */
+function usePoolAlerts(orders: WithId<Order>[]) {
+  const seen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!seen.current) {
+      seen.current = new Set(orders.map((o) => o.id)); // don't alert for what was already there
+      return;
+    }
+    for (const o of orders) {
+      if (seen.current.has(o.id)) continue;
+      seen.current.add(o.id);
+      const title = 'Yeni çatdırılma';
+      const body = `${o.store.name} → ${o.distanceKm} km · ${azn(o.courierEarning)}`;
+      if (AppState.currentState === 'active') useNotifications.setState({ banner: { id: o.id, title, body, orderId: null, read: false, createdAt: null } });
+      else showPhoneNotification(title, body);
+    }
+  }, [orders.map((o) => o.id).join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+function PoolCard({ order, km, me }: { order: WithId<Order>; km: number | null; me: (Courier & { id: string }) | null }) {
   const a = useOrderAction();
+  const user = useAuth((s) => s.user);
+  const [busyErr, setBusyErr] = useState<string | null>(null);
+  const claim = async () => {
+    if (!user || !me) return;
+    setBusyErr(null);
+    if (await hasActiveDelivery(db, user.id)) return setBusyErr('Əvvəlcə aktiv çatdırılmanı tamamlayın');
+    await a.run(order.id, { action: 'claim', courier: { id: user.id, name: user.name, phone: user.phone, vehicle: me.vehicle, lat: me.lat, lng: me.lng } });
+  };
   return (
     <Card style={{ marginBottom: space.md, borderColor: colors.primary, borderWidth: 2 }}>
       <Row style={{ justifyContent: 'space-between' }}>
@@ -123,7 +152,8 @@ function PoolCard({ order, km }: { order: WithId<Order>; km: number | null }) {
       <Text style={font.small}>
         Marşrut {order.distanceKm} km · Nağd {azn(order.total)} · {order.status === 'READY' ? 'Hazırdır' : 'Hazırlanır'}
       </Text>
-      <Button title="Sifarişi götür" size="md" style={{ marginTop: space.md }} loading={a.pending} onPress={() => a.run({ action: 'claim', orderId: order.id })} />
+      <Button title="Sifarişi götür" size="md" style={{ marginTop: space.md }} loading={a.pending} onPress={claim} />
+      {busyErr ? <Text style={{ color: colors.danger, marginTop: 6 }}>{busyErr}</Text> : null}
       <ErrorText error={a.error} />
     </Card>
   );

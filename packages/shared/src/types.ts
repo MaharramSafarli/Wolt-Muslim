@@ -106,6 +106,8 @@ export interface Order {
   travelMinutes: number;
   route: string | null;
   prepMinutes: number | null;
+  arrivingNotified?: boolean;
+  reviewComment?: string | null;
   estimatedDeliveryAt: Timestamp | null;
   placedAt: Timestamp;
   acceptedAt: Timestamp | null;

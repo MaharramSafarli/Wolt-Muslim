@@ -1,7 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Share, Text } from 'react-native';
-import { AppMap, Button, Card, Chip, DEFAULT_LOCATION, ErrorText, Input, Row, Screen, call, colors, font, parseAzn, space, useDoc, type PartnerApplication } from '@halalgo/shared';
+import { collection, getDocs, limit, query, where } from 'firebase/firestore';
+import {
+  AppMap, Button, Card, Chip, DEFAULT_LOCATION, ErrorText, Input, Row, Screen, colors, createLoginForOther, createSellerStore, db, emulatorHost, errorMessage,
+  firebaseOptions, font, isValidPhone, normalizePhone, parseAzn, randomPassword, space, useDoc, type PartnerApplication,
+} from '@halalgo/shared';
 
 /** Create a seller login + store (from an application, or id "new" for a direct add). */
 export default function ApproveSeller() {
@@ -23,26 +27,41 @@ export default function ApproveSeller() {
   const set = (k: keyof typeof f) => (v: string) => setF((s) => ({ ...s, [k]: v }));
 
   const submit = async () => {
+    if (!isValidPhone(f.phone)) return setError(new Error('Telefon nömrəsi düzgün deyil'));
+    if (f.password && f.password.length < 6) return setError(new Error('Şifrə ən azı 6 simvol olmalıdır'));
     setLoading(true);
     setError(null);
     try {
-      const r = await call<{ phone: string; tempPassword: string | null }>('createSeller', {
+      const phone = normalizePhone(f.phone);
+      const password = f.password || randomPassword();
+      // 1) the seller's login (a separate connection, so the admin stays logged in)
+      const created = await createLoginForOther(firebaseOptions, phone, password, emulatorHost);
+      let uid: string;
+      let isNewUser = true;
+      if ('uid' in created) uid = created.uid;
+      else {
+        // number already has an account: allowed only if it is a seller (adds another store)
+        const existing = await getDocs(query(collection(db, 'users'), where('phone', '==', phone), where('role', '==', 'SELLER'), limit(1)));
+        if (existing.empty) throw new Error('Bu nömrə başqa hesabda istifadə olunur');
+        uid = existing.docs[0].id;
+        isNewUser = false;
+      }
+      // 2) profile + store
+      await createSellerStore(db, uid, f.ownerName.trim(), {
         applicationId: isNew ? undefined : id,
-        ownerName: f.ownerName,
-        phone: f.phone,
-        password: f.password || undefined,
-        storeName: f.storeName,
+        storeName: f.storeName.trim(),
         type,
         tags: f.tags.split(',').map((t) => t.trim()).filter(Boolean),
-        address: f.address,
+        address: f.address.trim(),
         lat: point.lat,
         lng: point.lng,
+        phone,
         deliveryFee: parseAzn(f.deliveryFee) || 0,
         minOrder: parseAzn(f.minOrder) || 0,
-      });
-      setResult({ phone: r.phone, tempPassword: r.tempPassword, storeName: f.storeName });
+      }, isNewUser);
+      setResult({ phone, tempPassword: isNewUser ? password : null, storeName: f.storeName });
     } catch (e) {
-      setError(e as Error);
+      setError(new Error(errorMessage(e)));
     } finally {
       setLoading(false);
     }
@@ -56,7 +75,7 @@ export default function ApproveSeller() {
           <Text style={font.h2}>✅ {result.storeName}</Text>
           <Text style={[font.body, { marginTop: space.md }]}>Satıcıya bu giriş məlumatlarını göndərin:</Text>
           <Text style={[font.h3, { marginTop: space.sm }]}>Telefon: {result.phone}</Text>
-          <Text style={font.h3}>{result.tempPassword ? `Müvəqqəti şifrə: ${result.tempPassword}` : 'Şifrə: təyin etdiyiniz şifrə'}</Text>
+          <Text style={font.h3}>{result.tempPassword ? `Şifrə: ${result.tempPassword}` : 'Mövcud satıcı hesabı — şifrə dəyişmədi'}</Text>
           <Text style={[font.small, { marginTop: space.md }]}>Məkan bağlı yaradılıb. Satıcı "Halal Go Biznes" tətbiqində menyunu əlavə edib məkanı açacaq.</Text>
         </Card>
         <Button title="Məlumatı göndər (WhatsApp, SMS…)" icon="share-outline" variant="secondary" style={{ marginTop: space.lg }} onPress={() => Share.share({ message: msg })} />

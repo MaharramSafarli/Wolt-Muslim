@@ -1,59 +1,101 @@
 rules_version = '2';
 
-// Who can read/write what. Anything that changes money or order status goes
-// through Cloud Functions (functions/src), so clients never write orders directly.
+// Free (Spark) setup: there are no Cloud Functions, so the apps write directly to Firestore
+// and THESE RULES are what keeps everyone honest. Every order change is checked for
+// who is making it, which status change it is, and exactly which fields it touches.
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ---------- helpers ----------
     function signedIn() { return request.auth != null; }
-    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
-    function isAdmin() { return signedIn() && me().role == 'ADMIN'; }
-    function isActiveCourier() { return signedIn() && me().role == 'COURIER' && me().status == 'ACTIVE'; }
-    function onlyChanges(fields) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields); }
-    function ownsStore(storeId) { return signedIn() && get(/databases/$(database)/documents/stores/$(storeId)).data.ownerId == request.auth.uid; }
+    function uid() { return request.auth.uid; }
+    function me() { return get(/databases/$(database)/documents/users/$(uid())).data; }
+    function hasProfile() { return signedIn() && exists(/databases/$(database)/documents/users/$(uid())); }
+    function isActive(role) { return hasProfile() && me().role == role && me().status == 'ACTIVE'; }
+    function isAdmin() { return isActive('ADMIN'); }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function onlyChanges(fields) { return changed().hasOnly(fields); }
+    function storeOf(id) { return get(/databases/$(database)/documents/stores/$(id)).data; }
+    function ownsStore(id) { return signedIn() && storeOf(id).ownerId == uid(); }
+    function isTs(v) { return v is timestamp; }
+    function optTs(v) { return v == null || v is timestamp; }
 
-    // ---------- Users ----------
-    match /users/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
-      // Self sign-up: buyers are active immediately, couriers wait for admin approval.
-      allow create: if signedIn() && request.auth.uid == uid
+    // ---------- users ----------
+    match /users/{userId} {
+      allow read: if signedIn() && (uid() == userId || isAdmin());
+
+      // Self sign-up: buyers are active at once, couriers wait for approval.
+      // The admin creates seller profiles (after creating their login).
+      allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['name', 'phone', 'role', 'status', 'createdAt', 'pushToken'])
-        && request.resource.data.name is string && request.resource.data.name.size() >= 2
-        && request.resource.data.phone is string
-        && ((request.resource.data.role == 'BUYER' && request.resource.data.status == 'ACTIVE')
-          || (request.resource.data.role == 'COURIER' && request.resource.data.status == 'PENDING'));
-      allow update: if signedIn() && request.auth.uid == uid && onlyChanges(['name', 'pushToken']);
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 80
+        && request.resource.data.phone is string && request.resource.data.phone.matches('^\\+994[0-9]{9}$')
+        && (
+          (uid() == userId && request.resource.data.role == 'BUYER' && request.resource.data.status == 'ACTIVE')
+          || (uid() == userId && request.resource.data.role == 'COURIER' && request.resource.data.status == 'PENDING')
+          || (isAdmin() && request.resource.data.role == 'SELLER' && request.resource.data.status == 'ACTIVE')
+        );
+
+      allow update: if (signedIn() && uid() == userId && onlyChanges(['name', 'pushToken']))
+        || (isAdmin() && resource.data.role != 'ADMIN' && onlyChanges(['status'])
+            && request.resource.data.status in ['ACTIVE', 'PENDING', 'BLOCKED']);
 
       match /addresses/{id} {
-        allow read, write: if signedIn() && request.auth.uid == uid;
+        allow read, write: if signedIn() && uid() == userId;
       }
       match /favorites/{storeId} {
-        allow read, write: if signedIn() && request.auth.uid == uid;
+        allow read, write: if signedIn() && uid() == userId;
       }
+
+      // Notifications are written by whoever causes them (the other side of the order, or the admin).
       match /notifications/{id} {
-        allow read, delete: if signedIn() && request.auth.uid == uid;
-        allow update: if signedIn() && request.auth.uid == uid && onlyChanges(['read']);
+        allow read, delete: if signedIn() && uid() == userId;
+        allow update: if signedIn() && uid() == userId && onlyChanges(['read']);
+        allow create: if hasProfile() && me().status != 'BLOCKED'
+          && request.resource.data.keys().hasOnly(['title', 'body', 'orderId', 'read', 'createdAt'])
+          && request.resource.data.title is string && request.resource.data.title.size() <= 120
+          && request.resource.data.body is string && request.resource.data.body.size() <= 500
+          && request.resource.data.read == false
+          && (
+            isAdmin()
+            || (request.resource.data.orderId is string && orderParties(request.resource.data.orderId, userId))
+          );
       }
     }
 
-    // ---------- Courier live status / GPS ----------
-    match /couriers/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
-      allow create: if signedIn() && request.auth.uid == uid && me().role == 'COURIER'
+    // sender and recipient must both be part of the order
+    function orderParties(orderId, recipient) {
+      let o = get(/databases/$(database)/documents/orders/$(orderId)).data;
+      return (uid() == o.buyerId || uid() == o.sellerId || uid() == o.courierId)
+        && (recipient == o.buyerId || recipient == o.sellerId || recipient == o.courierId);
+    }
+
+    // ---------- courier live status / GPS ----------
+    match /couriers/{cid} {
+      allow read: if signedIn() && (uid() == cid || isAdmin());
+      allow create: if signedIn() && uid() == cid && me().role == 'COURIER'
         && request.resource.data.isOnline == false;
-      allow update: if signedIn() && request.auth.uid == uid
+      allow update: if signedIn() && uid() == cid
         && onlyChanges(['isOnline', 'lat', 'lng', 'heading', 'lastSeenAt', 'vehicle'])
         && (request.resource.data.isOnline == false || me().status == 'ACTIVE');
+      allow update: if isAdmin() && onlyChanges(['isOnline']) && request.resource.data.isOnline == false;
     }
 
-    // ---------- Stores & menus ----------
+    // ---------- stores & menus ----------
     match /stores/{storeId} {
-      allow read: if resource.data.isActive == true || isAdmin()
-        || (signedIn() && resource.data.ownerId == request.auth.uid);
-      allow update: if (signedIn() && resource.data.ownerId == request.auth.uid
+      allow read: if resource.data.isActive == true || isAdmin() || (signedIn() && resource.data.ownerId == uid());
+      allow create: if isAdmin();
+      allow update: if
+        (signedIn() && resource.data.ownerId == uid()
           && onlyChanges(['name', 'description', 'tags', 'logoUrl', 'coverUrl', 'phone', 'address', 'lat', 'lng',
-                          'deliveryFee', 'minOrder', 'avgPrepMinutes', 'opensAt', 'closesAt', 'isOpen']))
-        || (isAdmin() && onlyChanges(['isActive', 'isOpen']));
+                          'deliveryFee', 'minOrder', 'avgPrepMinutes', 'opensAt', 'closesAt', 'isOpen'])
+          && request.resource.data.deliveryFee is int && request.resource.data.deliveryFee >= 0
+          && request.resource.data.minOrder is int && request.resource.data.minOrder >= 0)
+        || (isAdmin() && onlyChanges(['isActive', 'isOpen']))
+        // a customer rating a delivered order bumps the store score by exactly one vote
+        || (isActive('BUYER') && onlyChanges(['rating', 'ratingCount'])
+          && request.resource.data.ratingCount == resource.data.ratingCount + 1
+          && request.resource.data.rating is number && request.resource.data.rating >= 0 && request.resource.data.rating <= 10);
 
       match /categories/{id} {
         allow read: if true;
@@ -61,8 +103,10 @@ service cloud.firestore {
       }
       match /products/{id} {
         allow read: if true;
-        allow write: if (ownsStore(storeId) || isAdmin())
-          && (request.resource == null || (request.resource.data.price is int && request.resource.data.price > 0));
+        allow delete: if ownsStore(storeId) || isAdmin();
+        allow create, update: if (ownsStore(storeId) || isAdmin())
+          && request.resource.data.price is int && request.resource.data.price > 0
+          && request.resource.data.name is string && request.resource.data.name.size() > 0;
       }
     }
 
@@ -71,29 +115,113 @@ service cloud.firestore {
       allow read: if true;
     }
 
-    // ---------- Orders (written only by Cloud Functions) ----------
-    match /orders/{orderId} {
-      allow read: if signedIn() && (
-        resource.data.buyerId == request.auth.uid
-        || resource.data.sellerId == request.auth.uid
-        || resource.data.courierId == request.auth.uid
-        || (resource.data.courierId == null && resource.data.status in ['PREPARING', 'READY'] && isActiveCourier())
-        || isAdmin());
+    // ---------- order numbers ----------
+    match /counters/orders {
+      allow read: if signedIn();
+      allow create: if isActive('BUYER') && request.resource.data.next == 1002;
+      allow update: if isActive('BUYER') && request.resource.data.next == resource.data.next + 1;
     }
 
-    // ---------- "Become a partner" form ----------
+    // ---------- orders ----------
+    match /orders/{orderId} {
+      allow read: if signedIn() && (
+        resource.data.buyerId == uid()
+        || resource.data.sellerId == uid()
+        || resource.data.courierId == uid()
+        || (resource.data.courierId == null && resource.data.status in ['PREPARING', 'READY'] && isActive('COURIER'))
+        || isAdmin());
+
+      // Customer places an order. The order number must be the one just taken from counters/orders.
+      allow create: if isActive('BUYER') && newOrderValid();
+
+      allow update: if sellerUpdate() || courierClaim() || courierUpdate() || buyerUpdate() || adminCancel();
+    }
+
+    function newOrderValid() {
+      let o = request.resource.data;
+      let store = storeOf(o.storeId);
+      return o.buyerId == uid()
+        && o.status == 'PLACED'
+        && o.sellerId == store.ownerId && store.isActive == true && store.isOpen == true
+        && o.courierId == null && o.courier == null && o.courierLocation == null
+        && o.items is list && o.items.size() >= 1 && o.items.size() <= 50
+        && o.subtotal is int && o.subtotal > 0
+        && o.deliveryFee is int && o.deliveryFee >= 0
+        && o.discount is int && o.discount >= 0 && o.discount <= o.subtotal
+        && o.total == o.subtotal + o.deliveryFee - o.discount
+        && o.subtotal >= store.minOrder
+        && o.paymentMethod == 'CASH'
+        && o.storeRating == null && o.acceptedAt == null && o.deliveredAt == null
+        && o.placedAt == request.time
+        && getAfter(/databases/$(database)/documents/counters/orders).data.next == o.code + 1;
+    }
+
+    function wasStatus(s) { return resource.data.status == s; }
+    function nowStatus(s) { return request.resource.data.status == s; }
+
+    // Restaurant: accept / reject / ready
+    function sellerUpdate() {
+      return signedIn() && resource.data.sellerId == uid() && me().status == 'ACTIVE' && (
+        (wasStatus('PLACED') && nowStatus('PREPARING') && onlyChanges(['status', 'acceptedAt', 'prepMinutes', 'estimatedDeliveryAt'])
+          && isTs(request.resource.data.acceptedAt) && request.resource.data.prepMinutes is int)
+        || (wasStatus('PLACED') && nowStatus('REJECTED') && onlyChanges(['status', 'cancelledAt', 'cancelReason']))
+        || (wasStatus('PREPARING') && nowStatus('READY') && onlyChanges(['status', 'readyAt', 'estimatedDeliveryAt']))
+      );
+    }
+
+    // Courier takes a free order (first one wins)
+    function courierClaim() {
+      return isActive('COURIER')
+        && resource.data.courierId == null
+        && resource.data.status in ['PREPARING', 'READY']
+        && request.resource.data.courierId == uid()
+        && request.resource.data.status == resource.data.status
+        && onlyChanges(['courierId', 'courier', 'assignedAt', 'courierLocation', 'estimatedDeliveryAt'])
+        && isTs(request.resource.data.assignedAt);
+    }
+
+    // Courier: live location, picked up, delivered
+    function courierUpdate() {
+      return isActive('COURIER') && resource.data.courierId == uid()
+        && request.resource.data.courierId == uid() && (
+        (resource.data.status in ['PREPARING', 'READY', 'PICKED_UP'] && request.resource.data.status == resource.data.status
+          && onlyChanges(['courierLocation', 'estimatedDeliveryAt', 'arrivingNotified']))
+        || (resource.data.status in ['PREPARING', 'READY'] && nowStatus('PICKED_UP')
+          && onlyChanges(['status', 'pickedUpAt', 'readyAt', 'estimatedDeliveryAt', 'courierLocation']))
+        || (wasStatus('PICKED_UP') && nowStatus('DELIVERED') && onlyChanges(['status', 'deliveredAt', 'estimatedDeliveryAt']))
+      );
+    }
+
+    // Customer: cancel before the restaurant accepts, or rate after delivery
+    function buyerUpdate() {
+      return isActive('BUYER') && resource.data.buyerId == uid() && (
+        (wasStatus('PLACED') && nowStatus('CANCELLED') && onlyChanges(['status', 'cancelledAt', 'cancelReason']))
+        || (wasStatus('DELIVERED') && nowStatus('DELIVERED') && resource.data.storeRating == null
+          && onlyChanges(['storeRating', 'courierRating', 'reviewComment'])
+          && request.resource.data.storeRating is int && request.resource.data.storeRating >= 1 && request.resource.data.storeRating <= 5)
+      );
+    }
+
+    function adminCancel() {
+      return isAdmin() && resource.data.status in ['PLACED', 'PREPARING', 'READY', 'PICKED_UP'] && nowStatus('CANCELLED')
+        && onlyChanges(['status', 'cancelledAt', 'cancelReason']);
+    }
+
+    // ---------- "Become a partner" form (no login needed) ----------
     match /partnerApplications/{id} {
       allow create: if request.resource.data.status == 'NEW'
         && request.resource.data.keys().hasOnly(['businessName', 'contactName', 'phone', 'email', 'address', 'category', 'message', 'status', 'createdAt'])
-        && request.resource.data.businessName is string && request.resource.data.businessName.size() >= 2
-        && request.resource.data.phone is string && request.resource.data.phone.size() >= 9;
+        && request.resource.data.businessName is string && request.resource.data.businessName.size() >= 2 && request.resource.data.businessName.size() <= 120
+        && request.resource.data.phone is string && request.resource.data.phone.size() >= 9 && request.resource.data.phone.size() <= 20
+        && (!('message' in request.resource.data) || request.resource.data.message == null || request.resource.data.message.size() <= 2000);
       allow read: if isAdmin();
-      allow update: if isAdmin() && onlyChanges(['status', 'adminNote', 'updatedAt']);
+      allow update: if isAdmin() && onlyChanges(['status', 'adminNote', 'updatedAt', 'storeId']);
     }
 
-    // ---------- Promo codes (validated by a function; managed by admin) ----------
+    // ---------- promo codes: customers can check one code, admin manages ----------
     match /promoCodes/{code} {
-      allow read, write: if isAdmin();
+      allow get: if signedIn();
+      allow list, write: if isAdmin();
     }
 
     match /{document=**} {

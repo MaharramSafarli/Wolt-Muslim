@@ -42,7 +42,15 @@ export const useAuth = create<AuthState>((set) => {
     // The profile updates live (e.g. when an admin approves a courier).
     unsubUser = onSnapshot(
       doc(db, 'users', fbUser.uid),
-      (s) => set({ ready: true, user: s.exists() ? ({ id: s.id, ...(s.data() as User) }) : null }),
+      (s) => {
+        const user = s.exists() ? ({ id: s.id, ...(s.data() as User) }) : null;
+        // No server can disable accounts on the free plan, so blocked users are signed out here.
+        if (user?.status === 'BLOCKED') {
+          void signOut(auth);
+          return;
+        }
+        set({ ready: true, user });
+      },
       () => set({ ready: true, user: null }),
     );
   });
@@ -58,6 +66,10 @@ export const useAuth = create<AuthState>((set) => {
         // Each app is for specific roles; refuse accounts that belong to another app.
         const { getDoc } = await import('firebase/firestore');
         const profile = (await getDoc(doc(db, 'users', cred.user.uid))).data() as User | undefined;
+        if (profile?.status === 'BLOCKED') {
+          await signOut(auth);
+          throw Object.assign(new Error('Hesabınız bloklanıb'), { code: 'role' });
+        }
         if (!profile || !allowed.includes(profile.role)) {
           await signOut(auth);
           throw Object.assign(new Error(`Bu hesab ${profile ? roleNames[profile.role] : ''} hesabıdır. Uyğun tətbiqdən istifadə edin.`), { code: 'role' });

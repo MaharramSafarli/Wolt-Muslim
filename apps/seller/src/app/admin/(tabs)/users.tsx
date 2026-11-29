@@ -1,7 +1,7 @@
 import { collection, orderBy, query, where } from 'firebase/firestore';
 import { useState } from 'react';
 import { Linking, Text, View } from 'react-native';
-import { Badge, Button, Card, Chip, Empty, ErrorText, Loading, Row, Screen, call, dateTime, db, font, space, useQueryDocs, type Role, type User } from '@halalgo/shared';
+import { Badge, Button, Card, Chip, Empty, ErrorText, Loading, Row, Screen, dateTime, db, errorMessage, font, setUserStatus, space, useQueryDocs, type Role, type User, type WithId } from '@halalgo/shared';
 
 const ROLE: Record<Role, string> = { COURIER: 'Kuryer', BUYER: 'Müştəri', SELLER: 'Satıcı', ADMIN: 'Admin' };
 
@@ -10,12 +10,12 @@ export default function AdminUsers() {
   const { data, loading } = useQueryDocs<User>(query(collection(db, 'users'), where('role', '==', role), orderBy('createdAt', 'desc')), `users-${role}`);
   const [error, setError] = useState<Error | null>(null);
   const sorted = [...data].sort((a, b) => Number(b.status === 'PENDING') - Number(a.status === 'PENDING'));
-  const setStatus = async (uid: string, status: string) => {
+  const setStatus = async (u: WithId<User>, status: User['status']) => {
     setError(null);
     try {
-      await call('setUserStatus', { uid, status });
+      await setUserStatus(db, u.id, status, u);
     } catch (e) {
-      setError(e as Error);
+      setError(new Error(errorMessage(e)));
     }
   };
 
@@ -46,8 +46,8 @@ export default function AdminUsers() {
             {u.role !== 'ADMIN' && (
               <Row gap={space.sm} style={{ marginTop: space.md, flexWrap: 'wrap' }}>
                 <Button title="Zəng" icon="call" size="sm" variant="secondary" onPress={() => Linking.openURL(`tel:${u.phone}`)} />
-                {u.status !== 'ACTIVE' && <Button title={u.status === 'PENDING' ? 'Təsdiqlə' : 'Blokdan çıxar'} size="sm" onPress={() => setStatus(u.id, 'ACTIVE')} />}
-                {u.status !== 'BLOCKED' && <Button title="Blokla" size="sm" variant="danger" onPress={() => setStatus(u.id, 'BLOCKED')} />}
+                {u.status !== 'ACTIVE' && <Button title={u.status === 'PENDING' ? 'Təsdiqlə' : 'Blokdan çıxar'} size="sm" onPress={() => setStatus(u, 'ACTIVE')} />}
+                {u.status !== 'BLOCKED' && <Button title="Blokla" size="sm" variant="danger" onPress={() => setStatus(u, 'BLOCKED')} />}
               </Row>
             )}
           </Card>

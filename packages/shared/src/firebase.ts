@@ -1,48 +1,44 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getApps, initializeApp, type FirebaseApp } from 'firebase/app';
+import { getApps, initializeApp, type FirebaseApp, type FirebaseOptions } from 'firebase/app';
 import * as firebaseAuth from 'firebase/auth';
 import { connectAuthEmulator, initializeAuth, type Auth, type Persistence } from 'firebase/auth';
 import { connectFirestoreEmulator, initializeFirestore, type Firestore } from 'firebase/firestore';
-import { connectFunctionsEmulator, getFunctions, httpsCallable, type Functions } from 'firebase/functions';
-import { connectStorageEmulator, getStorage, type FirebaseStorage } from 'firebase/storage';
-import { FUNCTIONS_REGION, extra } from './config';
+import { extra } from './config';
 
 // Exported by Firebase's React Native build (which Metro picks); its public typings omit it.
 const { getReactNativePersistence } = firebaseAuth as unknown as { getReactNativePersistence: (storage: typeof AsyncStorage) => Persistence };
 
-const emulator = extra.emulatorHost; // e.g. "192.168.1.10" during local development
+export const emulatorHost = extra.emulatorHost; // e.g. "192.168.1.10" for local development
 
-const app: FirebaseApp =
-  getApps()[0] ??
-  initializeApp(
-    emulator && !extra.firebase?.apiKey
-      ? { apiKey: 'demo-key', projectId: 'demo-halalgo', authDomain: 'demo-halalgo.firebaseapp.com', storageBucket: 'demo-halalgo.appspot.com' }
-      : (extra.firebase as object),
-  );
+/** Free Spark plan: only Authentication + Firestore are used. */
+export const firebaseOptions: FirebaseOptions =
+  emulatorHost && !extra.firebase?.apiKey
+    ? { apiKey: 'demo-key', projectId: 'demo-halalgo', authDomain: 'demo-halalgo.firebaseapp.com' }
+    : (extra.firebase as FirebaseOptions);
+
+const app: FirebaseApp = getApps()[0] ?? initializeApp(firebaseOptions);
 
 export const auth: Auth = initializeAuth(app, { persistence: getReactNativePersistence(AsyncStorage) });
 // Long polling is more reliable than WebChannel streaming on mobile networks.
 export const db: Firestore = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
-export const functions: Functions = getFunctions(app, FUNCTIONS_REGION);
-export const storage: FirebaseStorage = getStorage(app);
 
-if (emulator) {
-  connectAuthEmulator(auth, `http://${emulator}:9099`, { disableWarnings: true });
-  connectFirestoreEmulator(db, emulator, 8080);
-  connectFunctionsEmulator(functions, emulator, 5001);
-  connectStorageEmulator(storage, emulator, 9199);
+if (emulatorHost) {
+  connectAuthEmulator(auth, `http://${emulatorHost}:9099`, { disableWarnings: true });
+  connectFirestoreEmulator(db, emulatorHost, 8080);
 }
 
-/** Calls a Cloud Function and returns its data. Error messages from the server are in Azerbaijani. */
-export async function call<T = unknown>(name: string, data?: unknown): Promise<T> {
-  try {
-    const r = await httpsCallable(functions, name)(data);
-    return r.data as T;
-  } catch (e) {
-    const err = e as { code?: string; message?: string };
-    if (err.code === 'functions/unavailable' || (err.code === 'functions/internal' && !err.message)) {
-      throw new Error('Serverə qoşulmaq mümkün olmadı. İnternet bağlantınızı yoxlayın.');
-    }
-    throw new Error(err.message || 'Xəta baş verdi');
+/** Readable Azerbaijani message for any error (Firestore permission errors etc.). */
+export function errorMessage(e: unknown): string {
+  const err = e as { code?: string; message?: string; name?: string };
+  if (err?.name === 'OpError' || (err?.message && !err.code)) return err.message!;
+  switch (err?.code) {
+    case 'permission-denied':
+      return 'Bu əməliyyata icazə yoxdur (vəziyyət dəyişmiş ola bilər). Yeniləyib yenidən cəhd edin.';
+    case 'unavailable':
+      return 'İnternet bağlantısı yoxdur. Yenidən cəhd edin.';
+    case 'aborted':
+      return 'Başqa dəyişiklik eyni vaxtda edildi. Yenidən cəhd edin.';
+    default:
+      return err?.message || 'Xəta baş verdi';
   }
 }

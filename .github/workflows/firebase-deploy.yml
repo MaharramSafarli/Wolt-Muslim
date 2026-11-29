@@ -1,5 +1,4 @@
-# Deploys the backend: security rules, indexes, storage rules, Cloud Functions,
-# the Google Maps server key, and creates the admin account.
+# Free (Spark) setup: deploys the Firestore security rules + indexes and creates the admin account.
 # Run: GitHub → Actions → "Deploy Firebase" → Run workflow.
 name: Deploy Firebase
 
@@ -14,7 +13,7 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     env:
       PROJECT: ${{ secrets.FIREBASE_PROJECT_ID }}
       GOOGLE_APPLICATION_CREDENTIALS: ${{ github.workspace }}/../sa.json
@@ -23,6 +22,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
 
       - name: Check secrets
         env:
@@ -33,22 +33,13 @@ jobs:
           printf '%s' "$SA" > "$GOOGLE_APPLICATION_CREDENTIALS"
 
       - name: Install
-        working-directory: firebase
         run: |
           npm ci
-          npm ci --prefix functions
+          cd firebase && npm ci
 
-      - name: Save Google Maps server key
+      - name: Deploy security rules and indexes
         working-directory: firebase
-        env:
-          KEY: ${{ secrets.GOOGLE_MAPS_SERVER_KEY }}
-        run: |
-          if [ -z "$KEY" ]; then echo "::error::Add the GOOGLE_MAPS_SERVER_KEY secret"; exit 1; fi
-          printf '%s' "$KEY" | npx firebase functions:secrets:set GOOGLE_MAPS_SERVER_KEY --project "$PROJECT" --data-file - --non-interactive --force
-
-      - name: Deploy rules, indexes and functions
-        working-directory: firebase
-        run: npx firebase deploy --project "$PROJECT" --only firestore,storage,functions --force --non-interactive
+        run: npx firebase deploy --project "$PROJECT" --only firestore --force --non-interactive
 
       - name: Create admin account
         working-directory: firebase
@@ -56,5 +47,5 @@ jobs:
           ADMIN_PHONE: ${{ secrets.ADMIN_PHONE }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
         run: |
-          if [ -z "$ADMIN_PHONE" ] || [ -z "$ADMIN_PASSWORD" ]; then echo "ADMIN_PHONE / ADMIN_PASSWORD not set — skipping"; exit 0; fi
+          if [ -z "$ADMIN_PHONE" ] || [ -z "$ADMIN_PASSWORD" ]; then echo "::warning::ADMIN_PHONE / ADMIN_PASSWORD not set — admin not created"; exit 0; fi
           npx tsx scripts/seed.ts ${{ inputs.demo && '--demo' || '' }}

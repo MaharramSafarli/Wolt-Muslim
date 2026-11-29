@@ -1,12 +1,13 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { Button, Card, ErrorText, Input, ListItem, Row, Screen, SummaryLine, azn, call, colors, font, space, storeCard, useDoc, type Store } from '@halalgo/shared';
+import { Button, Card, ErrorText, Input, ListItem, Row, Screen, SummaryLine, azn, checkPromo, colors, db, errorMessage, font, placeOrder, space, storeCard, useAuth, useDoc, type Store } from '@halalgo/shared';
 import { useBuyerLocation } from '@/components/data';
 import { cartSubtotal, useCart } from '@/store/cart';
 
 export default function Checkout() {
   const { items, storeId, clear } = useCart();
+  const user = useAuth((s) => s.user);
   const { location, coords } = useBuyerLocation();
   const { data: raw } = useDoc<Store>(storeId ? `stores/${storeId}` : null);
   const store = raw ? storeCard(raw, coords) : null;
@@ -25,23 +26,23 @@ export default function Checkout() {
   const applyPromo = async () => {
     setPromoError(null);
     try {
-      const r = await call<{ valid: boolean; code?: string; discount?: number; message?: string }>('validatePromo', { code: promo, subtotal });
-      if (r.valid) setDiscount({ code: r.code!, amount: r.discount! });
+      const r = await checkPromo(db, promo, subtotal);
+      if (r.valid) setDiscount({ code: r.code, amount: r.discount });
       else {
         setDiscount(null);
-        setPromoError(r.message ?? 'Etibarsız kod');
+        setPromoError(r.message);
       }
     } catch (e) {
-      setPromoError((e as Error).message);
+      setPromoError(errorMessage(e));
     }
   };
 
   const place = async () => {
-    if (!location || !storeId) return;
+    if (!location || !storeId || !user) return;
     setLoading(true);
     setError(null);
     try {
-      const r = await call<{ id: string }>('placeOrder', {
+      const r = await placeOrder(db, { id: user.id, name: user.name, phone: user.phone }, {
         storeId,
         items: items.map((i) => ({ productId: i.productId, quantity: i.quantity, note: i.note })),
         address: { street: location.street, details: details || undefined, lat: location.lat, lng: location.lng },
@@ -52,7 +53,7 @@ export default function Checkout() {
       router.dismissAll();
       router.replace({ pathname: '/order/[id]', params: { id: r.id } });
     } catch (e) {
-      setError(e as Error);
+      setError(new Error(errorMessage(e)));
     } finally {
       setLoading(false);
     }
