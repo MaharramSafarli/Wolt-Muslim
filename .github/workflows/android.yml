@@ -41,10 +41,26 @@ jobs:
       - run: npm ci
 
       - name: Settings check
+        env:
+          PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
-            echo "::warning::SUPABASE_URL / SUPABASE_ANON_KEY secrets are missing — the app will only show 'not configured'."
+            echo "::error::SUPABASE_URL / SUPABASE_ANON_KEY secrets are missing."; exit 1
           fi
+          URL="$(printf '%s' "$SUPABASE_URL" | tr -d '[:space:]')"; URL="${URL%/}"
+          if ! printf '%s' "$URL" | grep -Eq '^https://[a-z0-9]+\.supabase\.co$'; then
+            echo "::error::SUPABASE_URL must look like https://abcdefghijklmnop.supabase.co (Project Settings → Data API → Project URL), nothing more."; exit 1
+          fi
+          ref="${URL#https://}"; ref="${ref%%.*}"
+          if [ -n "$PROJECT_REF" ] && [ "$ref" != "$PROJECT_REF" ]; then
+            echo "::error::SUPABASE_URL belongs to another project than SUPABASE_PROJECT_REF. Use the URL of the same project."; exit 1
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$URL/auth/v1/settings" -H "apikey: $(printf '%s' "$SUPABASE_ANON_KEY" | tr -d '[:space:]')")
+          echo "Supabase answered: HTTP $code"
+          if [ "$code" != 200 ]; then
+            echo "::error::SUPABASE_ANON_KEY is not accepted by this project (HTTP $code). Copy the anon public key (or Publishable key) of the same project again."; exit 1
+          fi
+          echo "Supabase URL and key are OK."
 
       - name: Push notifications file (optional)
         env:

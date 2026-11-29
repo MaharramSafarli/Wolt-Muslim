@@ -29,7 +29,7 @@ const authMessage = (e: { code?: string; message?: string; name?: string }) => {
       email_not_confirmed: 'Hesab təsdiqlənməyib (Supabase-də "Confirm email" söndürülməlidir)',
       signup_disabled: 'Qeydiyyat hazırda bağlıdır',
     } as Record<string, string>
-  )[e.code ?? ''] ?? 'Xəta baş verdi';
+  )[e.code ?? ''] ?? `Xəta baş verdi${e.message ? `: ${e.message}` : ''}`;
 };
 
 const roleNames: Record<Role, string> = { BUYER: 'müştəri', COURIER: 'kuryer', SELLER: 'satıcı', ADMIN: 'admin' };

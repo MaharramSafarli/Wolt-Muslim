@@ -70,7 +70,7 @@ module.exports = function makeConfig(o) {
         router: {},
         mapTilesUrl: env.MAP_TILES_URL || undefined,
         // The anon key is public by design (Row Level Security protects the data).
-        supabase: { url: (env.SUPABASE_URL || '').trim().replace(/\/+$/, '') || undefined, anonKey: (env.SUPABASE_ANON_KEY || '').trim() || undefined },
+        supabase: { url: (env.SUPABASE_URL || '').trim().replace(/\/+$/, '') || undefined, anonKey: (env.SUPABASE_ANON_KEY || '').replace(/\s+/g, '') || undefined },
         pushEnabled,
         ...(env.EAS_PROJECT_ID ? { eas: { projectId: env.EAS_PROJECT_ID } } : {}),
       },
