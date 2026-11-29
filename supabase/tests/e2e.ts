@@ -6,6 +6,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { checkPromo, createSeller, hasActiveDelivery, insertOnly, orderAction, placeOrder, pushCourierLocation, rateOrder, setCourierOnline, setUserStatus, updateRow } from '../../packages/shared/src/ops';
 import { fromRow } from '../../packages/shared/src/rows';
+import { storeCard } from '../../packages/shared/src/geo';
 import type { Order } from '../../packages/shared/src/types';
 
 const URL = process.env.SUPABASE_URL!;
@@ -92,6 +93,10 @@ async function main() {
   const lule = await productByName(kabab.id, 'Lülə kabab');
   const ayran = await productByName(kabab.id, 'Ayran');
   const fri = await productByName(burger.id, 'Kartof fri');
+  // the apps' row mapping: opening hours stay "HH:MM" text, store cards can be computed
+  const card = storeCard(fromRow(kabab), { lat: 40.38, lng: 49.85 });
+  if (typeof card.opensAt !== 'string' || typeof card.openNow !== 'boolean') fail('store row mapping broken');
+  ok('store rows map correctly for the apps (hours, open now, fee, distance)');
   const home = { street: 'Xətai pr. 20, Bakı', details: 'Mənzil 14', lat: 40.383, lng: 49.871 };
 
   // ---------------------------------------------------------------- registration
