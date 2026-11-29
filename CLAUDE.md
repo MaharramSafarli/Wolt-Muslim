@@ -72,6 +72,11 @@ supabase/                                migrations, functions, scripts/seed.ts,
 - In the supabase/postgres image `postgres` is NOT superuser (like hosted) — migrations must work for it.
 - SECURITY DEFINER functions see current_user = owner; use SECURITY INVOKER when a trigger must know the API role.
 - Supabase grants EXECUTE on new functions to anon/authenticated by default — the migration revokes and re-grants.
+- Owner's Supabase project exists (2026-11-29, name HalalGo, region ap-northeast-1 Tokyo by mistake); Deploy Supabase
+  is green. Hosted quirks: GitHub runners have no IPv6 → db push via session pooler found by trying
+  aws-{0,1}-<region>.pooler.supabase.com (owner's fine-grained access token gets 403 on the pooler/api-keys APIs, so the
+  service key comes from secret SUPABASE_SERVICE_ROLE_KEY); CLI needs `--yes` in CI; pin setup-cli version (latest →
+  rate limit); new projects don't grant table access to service_role → migration 0002.
 - `workflow_dispatch` workflows appear in the Actions tab only once they exist on the default branch.
 - CI: no `cache: gradle` in setup-java (android/ is generated during the build); gradle step retries once.
 - Android SDK can't be downloaded in this sandbox → APKs are only built on GitHub Actions.
