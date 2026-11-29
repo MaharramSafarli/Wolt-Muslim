@@ -1,12 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { collection, deleteDoc, doc, orderBy, query, setDoc } from 'firebase/firestore';
 import { useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  Button, Chip, Empty, IconButton, Input, Loading, Row, Stepper, StoreImage, azn, colors, db, font, hoursText, radius, space,
-  storeCard, useAuth, useDoc, useQueryDocs, type MenuCategory, type Product, type Store, type StoreCardData, type WithId,
+  Button, Chip, Empty, IconButton, Input, Loading, Row, Stepper, StoreImage, azn, colors, deleteRows, font, hoursText, insertOnly, radius, space,
+  storeCard, supabase, useAuth, useRow, useRows, type MenuCategory, type Product, type Store, type StoreCardData, type WithId,
 } from '@halalgo/shared';
 import { CartBar } from '@/components/Bars';
 import { useBuyerLocation } from '@/components/data';
@@ -17,10 +16,11 @@ export default function StorePage() {
   const insets = useSafeAreaInsets();
   const uid = useAuth((s) => s.user?.id);
   const { coords } = useBuyerLocation();
-  const { data: raw, loading } = useDoc<Store>(`stores/${id}`);
-  const { data: categories } = useQueryDocs<MenuCategory>(query(collection(db, `stores/${id}/categories`), orderBy('sort')), `cats-${id}`);
-  const { data: products } = useQueryDocs<Product>(query(collection(db, `stores/${id}/products`), orderBy('sort')), `prods-${id}`);
-  const { data: fav } = useDoc<object>(uid ? `users/${uid}/favorites/${id}` : null);
+  const { data: raw, loading } = useRow<Store>('stores', id);
+  const { data: categories } = useRows<MenuCategory>({ table: 'menu_categories', eq: { store_id: id }, order: { column: 'sort' } });
+  const { data: products } = useRows<Product>({ table: 'products', eq: { store_id: id }, order: { column: 'sort' } });
+  const { data: favRows } = useRows<{ storeId: string }>(uid ? { table: 'favorites', eq: { user_id: uid, store_id: id } } : null);
+  const fav = favRows.length > 0;
   const [selected, setSelected] = useState<WithId<Product> | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const sectionY = useRef<Record<string, number>>({});
@@ -30,7 +30,7 @@ export default function StorePage() {
   if (!raw) return <Empty title="Məkan tapılmadı" />;
   const store = storeCard(raw, coords);
   const sections = categories.map((c) => ({ ...c, products: products.filter((p) => p.categoryId === c.id) })).filter((c) => c.products.length);
-  const toggleFav = () => (fav ? deleteDoc(doc(db, `users/${uid}/favorites/${id}`)) : setDoc(doc(db, `users/${uid}/favorites/${id}`), { addedAt: Date.now() }));
+  const toggleFav = () => (fav ? deleteRows(supabase, 'favorites', { user_id: uid!, store_id: id }) : insertOnly(supabase, 'favorites', { storeId: id })).catch(() => {});
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>

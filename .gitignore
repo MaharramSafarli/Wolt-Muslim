@@ -6,3 +6,6 @@ dist/
 .DS_Store
 google-services.json
 android/
+supabase/.temp/
+supabase/.branches/
+fcm-service-account.json

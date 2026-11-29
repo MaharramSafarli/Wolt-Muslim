@@ -24,12 +24,12 @@ export function computeEta(o: Pick<Order, 'status' | 'store' | 'address' | 'trav
       return addMin(now, avgPrep + o.travelMinutes + PICKUP_BUFFER);
     case 'PREPARING':
     case 'READY': {
-      const readyAt = o.status === 'READY' ? now : later(now, addMin(o.acceptedAt?.toDate() ?? now, o.prepMinutes ?? avgPrep));
+      const readyAt = o.status === 'READY' ? now : later(now, addMin(o.acceptedAt ?? now, o.prepMinutes ?? avgPrep));
       const pickup = o.courierId && pos ? later(readyAt, addMin(now, travel(pos, store))) : addMin(readyAt, PICKUP_BUFFER);
       return addMin(pickup, o.travelMinutes + 1);
     }
     case 'PICKED_UP':
-      return pos ? addMin(now, travel(pos, buyer) + 1) : o.estimatedDeliveryAt?.toDate() ?? null;
+      return pos ? addMin(now, travel(pos, buyer) + 1) : o.estimatedDeliveryAt ?? null;
     default:
       return null;
   }

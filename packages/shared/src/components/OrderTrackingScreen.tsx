@@ -2,7 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { Linking, Text, View } from 'react-native';
 import { useAuth } from '../auth';
 import { isActiveStatus, minutesUntil, statusLabel, statusTone, time, vehicleEmoji, vehicleLabel } from '../format';
-import { useDoc, useTicker } from '../hooks';
+import { useRow, useTicker } from '../hooks';
 import { colors, font, radius, space } from '../theme';
 import type { Order } from '../types';
 import { AppMap, type MapMarker } from './AppMap';
@@ -26,7 +26,7 @@ const HEADLINE: Record<Order['status'], string> = {
 export function OrderTrackingScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const role = useAuth((s) => s.user?.role);
-  const { data: order, loading } = useDoc<Order>(id ? `orders/${id}` : null);
+  const { data: order, loading } = useRow<Order>('orders', id);
   useTicker();
 
   if (loading) return <Loading />;

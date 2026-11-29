@@ -1,13 +1,12 @@
-import { collection, orderBy, query, where, limit } from 'firebase/firestore';
 import { useEffect, useMemo } from 'react';
-import { DEFAULT_LOCATION, db, storeCard, useAuth, useQueryDocs, type Address, type Order, type Store } from '@halalgo/shared';
+import { DEFAULT_LOCATION, storeCard, useAuth, useRows, type Address, type Order, type Store } from '@halalgo/shared';
 import { useDelivery } from '@/store/delivery';
 
 /** Current delivery coordinates: chosen address → first saved address → Baku centre. */
 export function useBuyerLocation() {
   const { location, setLocation } = useDelivery();
   const uid = useAuth((s) => s.user?.id);
-  const { data: addresses } = useQueryDocs<Address>(uid ? query(collection(db, `users/${uid}/addresses`)) : null, `addr-${uid}`);
+  const { data: addresses } = useRows<Address>(uid ? { table: 'addresses', eq: { user_id: uid }, order: { column: 'created_at' } } : null);
   useEffect(() => {
     if (!location && addresses.length) {
       const a = addresses[0];
@@ -20,7 +19,7 @@ export function useBuyerLocation() {
 /** All active stores with distance, fee and ETA for the current address, open ones first. */
 export function useStores() {
   const { coords } = useBuyerLocation();
-  const { data, loading } = useQueryDocs<Store>(query(collection(db, 'stores'), where('isActive', '==', true)), 'stores');
+  const { data, loading } = useRows<Store>({ table: 'stores', eq: { is_active: true } });
   const stores = useMemo(
     () => data.map((s) => storeCard(s, coords)).sort((a, b) => Number(b.openNow) - Number(a.openNow) || a.distanceKm - b.distanceKm),
     [data, coords],
@@ -30,5 +29,5 @@ export function useStores() {
 
 export function useMyOrders(max = 50) {
   const uid = useAuth((s) => s.user?.id);
-  return useQueryDocs<Order>(uid ? query(collection(db, 'orders'), where('buyerId', '==', uid), orderBy('placedAt', 'desc'), limit(max)) : null, `my-orders-${uid}-${max}`);
+  return useRows<Order>(uid ? { table: 'orders', eq: { buyer_id: uid }, order: { column: 'placed_at', ascending: false }, limit: max } : null);
 }

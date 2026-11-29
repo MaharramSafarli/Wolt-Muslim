@@ -1,13 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { collection, deleteDoc, doc, query } from 'firebase/firestore';
-import { Button, Card, Empty, IconButton, ListItem, Loading, Screen, colors, db, useAuth, useQueryDocs, type Address } from '@halalgo/shared';
+import { Button, Card, Empty, IconButton, ListItem, Loading, Screen, colors, deleteRows, supabase, useAuth, useRows, type Address } from '@halalgo/shared';
 import { useDelivery } from '@/store/delivery';
 
 export default function Addresses() {
   const uid = useAuth((s) => s.user?.id);
   const { location, setLocation } = useDelivery();
-  const { data, loading } = useQueryDocs<Address>(uid ? query(collection(db, `users/${uid}/addresses`)) : null, `addr-${uid}`);
+  const { data, loading } = useRows<Address>(uid ? { table: 'addresses', eq: { user_id: uid }, order: { column: 'created_at' } } : null);
 
   return (
     <Screen back title="Ünvanlarım" footer={<Button title="Yeni ünvan əlavə et" icon="add" onPress={() => router.push('/address-new')} />}>
@@ -31,7 +30,7 @@ export default function Addresses() {
                 location?.addressId === a.id ? (
                   <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
                 ) : (
-                  <IconButton icon="trash-outline" size={34} color={colors.danger} onPress={() => deleteDoc(doc(db, `users/${uid}/addresses/${a.id}`))} />
+                  <IconButton icon="trash-outline" size={34} color={colors.danger} onPress={() => deleteRows(supabase, 'addresses', { id: a.id }).catch(() => {})} />
                 )
               }
             />

@@ -1,10 +1,9 @@
 import { router } from 'expo-router';
-import { collection, doc, query, updateDoc } from 'firebase/firestore';
 import { Text, View } from 'react-native';
-import { Badge, Button, Card, Empty, Loading, Row, Screen, StoreImage, Toggle, db, font, radius, space, useQueryDocs, type Store } from '@halalgo/shared';
+import { Badge, Button, Card, Empty, Loading, Row, Screen, StoreImage, Toggle, attempt, font, radius, space, supabase, updateRow, useRows, type Store } from '@halalgo/shared';
 
 export default function AdminStores() {
-  const { data, loading } = useQueryDocs<Store>(query(collection(db, 'stores')), 'admin-stores');
+  const { data, loading } = useRows<Store>({ table: 'stores', order: { column: 'created_at', ascending: false } });
   return (
     <Screen title="Məkanlar" right={<Button title="Satıcı" icon="add" size="sm" onPress={() => router.push({ pathname: '/admin/approve/[id]', params: { id: 'new' } })} />}>
       {loading ? (
@@ -26,7 +25,7 @@ export default function AdminStores() {
                 </Row>
               </View>
               <View style={{ alignItems: 'center' }}>
-                <Toggle value={s.isActive} onChange={(v) => updateDoc(doc(db, 'stores', s.id), { isActive: v })} />
+                <Toggle value={s.isActive} onChange={(v) => attempt(updateRow(supabase, 'stores', s.id, { isActive: v }))} />
                 <Text style={font.tiny}>Aktiv</Text>
               </View>
             </Row>

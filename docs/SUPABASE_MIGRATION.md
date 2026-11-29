@@ -1,6 +1,11 @@
 # Plan: move the backend from Firebase (Spark) to Supabase (free tier)
 
-Status: **decided, not started.** The owner has no Firebase/Supabase data yet, so this is a rewrite of the data
+Status: **DONE (2026-11-29).** Implemented as below; differences: tests run against a real local Supabase in Docker
+(`supabase/tests/run.sh`: supabase/postgres + gotrue + postgrest + storage-api + nginx gateway, Edge Functions in Deno on the host),
+the push trigger calls the Edge Function via pg_net with a URL/secret stored in `private.settings` (written by the deploy
+workflow through the service-only RPC `service_set_setting`), and promo codes are limited to once per buyer.
+
+Original plan: The owner has no Firebase/Supabase data yet, so this is a rewrite of the data
 layer, not a data migration. Keep the apps' screens and UX; replace `firebase` usage underneath.
 
 ## Why Supabase (decision record)

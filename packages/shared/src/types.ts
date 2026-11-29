@@ -1,5 +1,3 @@
-import type { Timestamp } from 'firebase/firestore';
-
 export type Role = 'BUYER' | 'COURIER' | 'SELLER' | 'ADMIN';
 export type UserStatus = 'ACTIVE' | 'PENDING' | 'BLOCKED';
 export type OrderStatus = 'PLACED' | 'PREPARING' | 'READY' | 'PICKED_UP' | 'DELIVERED' | 'CANCELLED' | 'REJECTED';
@@ -11,8 +9,7 @@ export interface User {
   phone: string;
   role: Role;
   status: UserStatus;
-  pushToken?: string | null;
-  createdAt?: Timestamp;
+  createdAt?: Date;
 }
 
 export interface Courier {
@@ -23,10 +20,11 @@ export interface Courier {
   lat?: number | null;
   lng?: number | null;
   heading?: number | null;
-  lastSeenAt?: Timestamp | null;
+  lastSeenAt?: Date | null;
 }
 
 export interface Store {
+  createdAt?: Date;
   ownerId: string;
   name: string;
   description: string;
@@ -51,11 +49,13 @@ export interface Store {
 }
 
 export interface MenuCategory {
+  storeId: string;
   name: string;
   sort: number;
 }
 
 export interface Product {
+  storeId: string;
   categoryId: string;
   name: string;
   description: string;
@@ -91,7 +91,7 @@ export interface Order {
   store: { name: string; address: string; lat: number; lng: number; phone: string | null; logoUrl: string | null };
   courierId: string | null;
   courier: { name: string; phone: string; vehicle: Vehicle } | null;
-  courierLocation: { lat: number; lng: number; heading: number | null; at: Timestamp } | null;
+  courierLocation: { lat: number; lng: number; heading: number | null; at: Date } | null;
   items: OrderItem[];
   subtotal: number;
   deliveryFee: number;
@@ -108,14 +108,14 @@ export interface Order {
   prepMinutes: number | null;
   arrivingNotified?: boolean;
   reviewComment?: string | null;
-  estimatedDeliveryAt: Timestamp | null;
-  placedAt: Timestamp;
-  acceptedAt: Timestamp | null;
-  readyAt: Timestamp | null;
-  assignedAt: Timestamp | null;
-  pickedUpAt: Timestamp | null;
-  deliveredAt: Timestamp | null;
-  cancelledAt: Timestamp | null;
+  estimatedDeliveryAt: Date | null;
+  placedAt: Date;
+  acceptedAt: Date | null;
+  readyAt: Date | null;
+  assignedAt: Date | null;
+  pickedUpAt: Date | null;
+  deliveredAt: Date | null;
+  cancelledAt: Date | null;
   cancelReason: string | null;
   storeRating: number | null;
   courierRating: number | null;
@@ -126,7 +126,7 @@ export interface AppNotification {
   body: string;
   orderId: string | null;
   read: boolean;
-  createdAt: Timestamp | null;
+  createdAt: Date | null;
 }
 
 export interface PartnerApplication {
@@ -137,13 +137,17 @@ export interface PartnerApplication {
   address: string;
   category: string;
   message: string | null;
+  adminNote?: string | null;
+  storeId?: string | null;
   status: 'NEW' | 'CONTACTED' | 'APPROVED' | 'REJECTED';
-  createdAt: Timestamp | null;
+  createdAt: Date | null;
 }
 
 export interface PromoCode {
+  code: string;
   percentOff?: number | null;
   amountOff?: number | null;
   minSubtotal: number;
   isActive: boolean;
+  expiresAt?: Date | null;
 }

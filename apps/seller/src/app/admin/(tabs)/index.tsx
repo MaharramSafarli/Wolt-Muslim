@@ -1,15 +1,14 @@
 import { router } from 'expo-router';
-import { collection, limit, orderBy, query, where } from 'firebase/firestore';
 import { Text } from 'react-native';
-import { Card, Empty, NotificationBell, OrderCard, Row, Screen, azn, colors, db, font, space, toDate, useQueryDocs, type Order } from '@halalgo/shared';
+import { Card, Empty, NotificationBell, OrderCard, Row, Screen, azn, colors, font, space, toDate, useRows, type Order } from '@halalgo/shared';
 
 export default function AdminDashboard() {
-  const active = useQueryDocs<Order>(query(collection(db, 'orders'), where('status', 'in', ['PLACED', 'PREPARING', 'READY', 'PICKED_UP']), orderBy('placedAt', 'desc')), 'admin-active');
-  const delivered = useQueryDocs<Order>(query(collection(db, 'orders'), where('status', '==', 'DELIVERED'), orderBy('placedAt', 'desc'), limit(300)), 'admin-delivered');
-  const couriers = useQueryDocs(query(collection(db, 'couriers'), where('isOnline', '==', true)), 'admin-online');
-  const apps = useQueryDocs(query(collection(db, 'partnerApplications'), where('status', '==', 'NEW')), 'apps-new');
-  const pending = useQueryDocs(query(collection(db, 'users'), where('status', '==', 'PENDING')), 'users-pending');
-  const stores = useQueryDocs(query(collection(db, 'stores'), where('isActive', '==', true)), 'admin-stores-active');
+  const active = useRows<Order>({ table: 'orders', in: { status: ['PLACED', 'PREPARING', 'READY', 'PICKED_UP'] }, order: { column: 'placed_at', ascending: false } });
+  const delivered = useRows<Order>({ table: 'orders', eq: { status: 'DELIVERED' }, order: { column: 'placed_at', ascending: false }, limit: 300 });
+  const couriers = useRows({ table: 'couriers', select: 'id', eq: { is_online: true } });
+  const apps = useRows({ table: 'partner_applications', select: 'id', eq: { status: 'NEW' } });
+  const pending = useRows({ table: 'profiles', select: 'id', eq: { status: 'PENDING' } });
+  const stores = useRows({ table: 'stores', select: 'id', eq: { is_active: true } });
 
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);

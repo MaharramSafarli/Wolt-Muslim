@@ -1,9 +1,8 @@
 import { router } from 'expo-router';
-import { addDoc, collection, deleteDoc, doc, orderBy, query, updateDoc } from 'firebase/firestore';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import {
-  Button, Card, Empty, ErrorText, IconButton, Input, Loading, Row, Screen, StoreImage, Toggle, azn, colors, db, font, radius, space, useQueryDocs,
+  Button, Card, Empty, ErrorText, IconButton, Input, Loading, Row, Screen, StoreImage, Toggle, attempt, azn, colors, deleteRows, errorMessage, font, insertRow, radius, space, supabase, updateRow, useRows,
   type MenuCategory, type Product,
 } from '@halalgo/shared';
 import { useMyStore } from '@/lib/store';
@@ -11,8 +10,8 @@ import { useMyStore } from '@/lib/store';
 export default function SellerMenu() {
   const { store, loading } = useMyStore();
   const sid = store?.id;
-  const { data: cats } = useQueryDocs<MenuCategory>(sid ? query(collection(db, `stores/${sid}/categories`), orderBy('sort')) : null, `cats-${sid}`);
-  const { data: products } = useQueryDocs<Product>(sid ? query(collection(db, `stores/${sid}/products`), orderBy('sort')) : null, `prods-${sid}`);
+  const { data: cats } = useRows<MenuCategory>(sid ? { table: 'menu_categories', eq: { store_id: sid }, order: { column: 'sort' } } : null);
+  const { data: products } = useRows<Product>(sid ? { table: 'products', eq: { store_id: sid }, order: { column: 'sort' } } : null);
   const [newCat, setNewCat] = useState('');
   const [error, setError] = useState<Error | null>(null);
 
@@ -21,10 +20,10 @@ export default function SellerMenu() {
 
   const addCat = async () => {
     try {
-      await addDoc(collection(db, `stores/${store.id}/categories`), { name: newCat.trim(), sort: cats.length });
+      await insertRow(supabase, 'menu_categories', { storeId: store.id, name: newCat.trim(), sort: cats.length });
       setNewCat('');
     } catch (e) {
-      setError(e as Error);
+      setError(new Error(errorMessage(e)));
     }
   };
 
@@ -49,7 +48,7 @@ export default function SellerMenu() {
                 <Text style={[font.h2, { flex: 1 }]}>{c.name}</Text>
                 <Row gap={space.sm}>
                   <Button title="Məhsul" icon="add" size="sm" variant="secondary" onPress={() => router.push({ pathname: '/product', params: { categoryId: c.id } })} />
-                  {items.length === 0 && <IconButton icon="trash-outline" size={36} color={colors.danger} onPress={() => deleteDoc(doc(db, `stores/${store.id}/categories/${c.id}`))} />}
+                  {items.length === 0 && <IconButton icon="trash-outline" size={36} color={colors.danger} onPress={() => attempt(deleteRows(supabase, 'menu_categories', { id: c.id }))} />}
                 </Row>
               </Row>
               {items.map((p) => (
@@ -63,7 +62,7 @@ export default function SellerMenu() {
                       </View>
                     </Pressable>
                     <View style={{ alignItems: 'center' }}>
-                      <Toggle value={p.isAvailable} onChange={(v) => updateDoc(doc(db, `stores/${store.id}/products/${p.id}`), { isAvailable: v })} />
+                      <Toggle value={p.isAvailable} onChange={(v) => attempt(updateRow(supabase, 'products', p.id, { isAvailable: v }))} />
                       <Text style={font.tiny}>{p.isAvailable ? 'Satışda' : 'Bitib'}</Text>
                     </View>
                   </Row>

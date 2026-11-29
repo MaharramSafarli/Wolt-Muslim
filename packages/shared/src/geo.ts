@@ -16,7 +16,7 @@ export function distanceKm(a: LatLng, b: LatLng): number {
 
 const roughMinutes = (km: number) => Math.ceil(((km * 1.3) / 18) * 60);
 
-/** Same formula as the server (functions/src/lib/geo.ts). */
+/** Same formula as the server (private.delivery_fee in supabase/migrations). */
 export const deliveryFee = (base: number, km: number) => Math.round((base + Math.max(0, km - 2) * 50) / 10) * 10;
 
 export function etaRange(prepMin: number, km: number): [number, number] {

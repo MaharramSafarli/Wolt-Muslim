@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { Button, Card, ErrorText, Input, ListItem, Row, Screen, SummaryLine, azn, checkPromo, colors, db, errorMessage, font, placeOrder, space, storeCard, useAuth, useDoc, type Store } from '@halalgo/shared';
+import { Button, Card, ErrorText, Input, ListItem, Row, Screen, SummaryLine, azn, checkPromo, colors, errorMessage, font, placeOrder, space, storeCard, supabase, useAuth, useRow, type Store } from '@halalgo/shared';
 import { useBuyerLocation } from '@/components/data';
 import { cartSubtotal, useCart } from '@/store/cart';
 
@@ -9,7 +9,7 @@ export default function Checkout() {
   const { items, storeId, clear } = useCart();
   const user = useAuth((s) => s.user);
   const { location, coords } = useBuyerLocation();
-  const { data: raw } = useDoc<Store>(storeId ? `stores/${storeId}` : null);
+  const { data: raw } = useRow<Store>('stores', storeId);
   const store = raw ? storeCard(raw, coords) : null;
   const [note, setNote] = useState('');
   const [details, setDetails] = useState(location?.details ?? '');
@@ -26,7 +26,7 @@ export default function Checkout() {
   const applyPromo = async () => {
     setPromoError(null);
     try {
-      const r = await checkPromo(db, promo, subtotal);
+      const r = await checkPromo(supabase, promo, subtotal);
       if (r.valid) setDiscount({ code: r.code, amount: r.discount });
       else {
         setDiscount(null);
@@ -42,8 +42,9 @@ export default function Checkout() {
     setLoading(true);
     setError(null);
     try {
-      const r = await placeOrder(db, { id: user.id, name: user.name, phone: user.phone }, {
+      const r = await placeOrder(supabase, {
         storeId,
+        storeLocation: store ? { lat: store.lat, lng: store.lng } : undefined,
         items: items.map((i) => ({ productId: i.productId, quantity: i.quantity, note: i.note })),
         address: { street: location.street, details: details || undefined, lat: location.lat, lng: location.lng },
         note: note || undefined,

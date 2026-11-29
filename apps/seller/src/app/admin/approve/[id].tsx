@@ -1,17 +1,16 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Share, Text } from 'react-native';
-import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import {
-  AppMap, Button, Card, Chip, DEFAULT_LOCATION, ErrorText, Input, Row, Screen, colors, createLoginForOther, createSellerStore, db, emulatorHost, errorMessage,
-  firebaseOptions, font, isValidPhone, normalizePhone, parseAzn, randomPassword, space, useDoc, type PartnerApplication,
+  AppMap, Button, Card, Chip, DEFAULT_LOCATION, ErrorText, Input, Row, Screen, colors, createSeller, errorMessage,
+  font, isValidPhone, normalizePhone, parseAzn, space, supabase, useRow, type PartnerApplication,
 } from '@halalgo/shared';
 
 /** Create a seller login + store (from an application, or id "new" for a direct add). */
 export default function ApproveSeller() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const isNew = id === 'new';
-  const { data: app } = useDoc<PartnerApplication>(isNew ? null : `partnerApplications/${id}`);
+  const { data: app } = useRow<PartnerApplication>('partner_applications', isNew ? null : id);
   const [f, setF] = useState({ ownerName: '', phone: '', storeName: '', address: '', tags: '', deliveryFee: '1,99', minOrder: '5,00', password: '' });
   const [type, setType] = useState<'RESTAURANT' | 'STORE'>('RESTAURANT');
   const [point, setPoint] = useState(DEFAULT_LOCATION);
@@ -32,34 +31,23 @@ export default function ApproveSeller() {
     setLoading(true);
     setError(null);
     try {
-      const phone = normalizePhone(f.phone);
-      const password = f.password || randomPassword();
-      // 1) the seller's login (a separate connection, so the admin stays logged in)
-      const created = await createLoginForOther(firebaseOptions, phone, password, emulatorHost);
-      let uid: string;
-      let isNewUser = true;
-      if ('uid' in created) uid = created.uid;
-      else {
-        // number already has an account: allowed only if it is a seller (adds another store)
-        const existing = await getDocs(query(collection(db, 'users'), where('phone', '==', phone), where('role', '==', 'SELLER'), limit(1)));
-        if (existing.empty) throw new Error('Bu nömrə başqa hesabda istifadə olunur');
-        uid = existing.docs[0].id;
-        isNewUser = false;
-      }
-      // 2) profile + store
-      await createSellerStore(db, uid, f.ownerName.trim(), {
+      // Login + profile + store are created on the server (Edge Function); the admin stays logged in.
+      // A number that already belongs to a seller gets another store (password unchanged).
+      const r = await createSeller(supabase, {
         applicationId: isNew ? undefined : id,
+        ownerName: f.ownerName.trim(),
+        password: f.password || undefined,
         storeName: f.storeName.trim(),
         type,
         tags: f.tags.split(',').map((t) => t.trim()).filter(Boolean),
         address: f.address.trim(),
         lat: point.lat,
         lng: point.lng,
-        phone,
+        phone: normalizePhone(f.phone),
         deliveryFee: parseAzn(f.deliveryFee) || 0,
         minOrder: parseAzn(f.minOrder) || 0,
-      }, isNewUser);
-      setResult({ phone, tempPassword: isNewUser ? password : null, storeName: f.storeName });
+      });
+      setResult({ phone: r.phone, tempPassword: r.password, storeName: f.storeName });
     } catch (e) {
       setError(new Error(errorMessage(e)));
     } finally {

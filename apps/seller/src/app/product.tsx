@@ -1,8 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { addDoc, collection, deleteDoc, doc, orderBy, query, updateDoc } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { Alert, Text } from 'react-native';
-import { Button, Chip, ErrorText, Input, Row, Screen, aznInput, db, font, parseAzn, space, useDoc, useQueryDocs, type MenuCategory, type Product } from '@halalgo/shared';
+import { Button, Chip, ErrorText, Input, Row, Screen, attempt, aznInput, deleteRows, errorMessage, font, insertRow, parseAzn, space, supabase, updateRow, useRow, useRows, type MenuCategory, type Product } from '@halalgo/shared';
 import { ImageField } from '@/lib/ImageField';
 import { useMyStore } from '@/lib/store';
 
@@ -11,8 +10,8 @@ export default function ProductEditor() {
   const { id, categoryId } = useLocalSearchParams<{ id?: string; categoryId?: string }>();
   const { store } = useMyStore();
   const sid = store?.id;
-  const { data: cats } = useQueryDocs<MenuCategory>(sid ? query(collection(db, `stores/${sid}/categories`), orderBy('sort')) : null, `cats-${sid}`);
-  const { data: existing } = useDoc<Product>(sid && id ? `stores/${sid}/products/${id}` : null);
+  const { data: cats } = useRows<MenuCategory>(sid ? { table: 'menu_categories', eq: { store_id: sid }, order: { column: 'sort' } } : null);
+  const { data: existing } = useRow<Product>('products', sid ? id : null);
 
   const [cat, setCat] = useState(categoryId ?? '');
   const [name, setName] = useState('');
@@ -37,11 +36,11 @@ export default function ProductEditor() {
     setError(null);
     try {
       const body = { categoryId: cat, name: name.trim(), description: description.trim(), price: parseAzn(price), imageUrl };
-      if (id) await updateDoc(doc(db, `stores/${sid}/products/${id}`), body);
-      else await addDoc(collection(db, `stores/${sid}/products`), { ...body, isAvailable: true, sort: Date.now() % 1e9 });
+      if (id) await updateRow(supabase, 'products', id, body);
+      else await insertRow(supabase, 'products', { ...body, storeId: sid, isAvailable: true, sort: Math.floor(Date.now() / 1000) % 1e9 });
       router.back();
     } catch (e) {
-      setError(e as Error);
+      setError(new Error(errorMessage(e)));
     } finally {
       setLoading(false);
     }
@@ -54,8 +53,7 @@ export default function ProductEditor() {
         text: 'Sil',
         style: 'destructive',
         onPress: async () => {
-          await deleteDoc(doc(db, `stores/${sid}/products/${id}`));
-          router.back();
+          await attempt(deleteRows(supabase, 'products', { id: id! }).then(() => router.back()));
         },
       },
     ]);

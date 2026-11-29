@@ -1,8 +1,7 @@
-import { doc, updateDoc } from 'firebase/firestore';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import {
-  Card, Chip, Empty, Loading, NotificationBell, OrderCard, Row, Screen, SellerOrderActions, Toggle, azn, colors, db, font, hoursText, space, toDate,
+  Card, Chip, Empty, Loading, NotificationBell, OrderCard, Row, Screen, SellerOrderActions, Toggle, attempt, azn, colors, font, hoursText, space, supabase, toDate, updateRow,
   type OrderStatus,
 } from '@halalgo/shared';
 import { useMyStore, useSellerOrders } from '@/lib/store';
@@ -47,7 +46,7 @@ export default function SellerOrders() {
             <Text style={font.h3}>{store.isOpen ? 'Sifariş qəbul edilir' : 'Məkan bağlıdır'}</Text>
             <Text style={font.small}>İş saatları: {hoursText(store.opensAt, store.closesAt)}</Text>
           </View>
-          <Toggle value={store.isOpen} onChange={(v) => updateDoc(doc(db, 'stores', store.id), { isOpen: v })} />
+          <Toggle value={store.isOpen} onChange={(v) => attempt(updateRow(supabase, 'stores', store.id, { isOpen: v }))} />
         </Row>
       </Card>
 

@@ -1,4 +1,4 @@
-# Type checks + the full order-flow and security-rules test on the Firebase emulators.
+# Type checks + the full order-flow and security test against a local Supabase (Docker).
 name: Checks
 
 on:
@@ -8,21 +8,14 @@ on:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
       - run: npm ci
       - run: npm run typecheck
-      - name: Security rules + order flow (emulators)
-        working-directory: firebase
-        run: |
-          npm ci
-          npx firebase emulators:exec --project demo-halalgo --only auth,firestore "npx tsx scripts/seed.ts && npx tsx scripts/e2e.ts"
+      - name: Database security + order flow (local Supabase in Docker)
+        run: npm test

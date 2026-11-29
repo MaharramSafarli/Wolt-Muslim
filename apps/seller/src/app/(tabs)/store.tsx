@@ -1,7 +1,6 @@
-import { doc, updateDoc } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { Text } from 'react-native';
-import { AppMap, Button, Card, ErrorText, Input, Loading, Row, Screen, aznInput, colors, db, font, parseAzn, space } from '@halalgo/shared';
+import { AppMap, Button, Card, ErrorText, Input, Loading, Row, Screen, aznInput, colors, errorMessage, font, parseAzn, space, supabase, updateRow } from '@halalgo/shared';
 import { ImageField } from '@/lib/ImageField';
 import { useMyStore } from '@/lib/store';
 
@@ -36,7 +35,7 @@ export default function StoreSettings() {
     setSaving(true);
     setError(null);
     try {
-      await updateDoc(doc(db, 'stores', store.id), {
+      await updateRow(supabase, 'stores', store.id, {
         name: f.name.trim(),
         description: f.description.trim(),
         tags: f.tags.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 8),
@@ -53,7 +52,7 @@ export default function StoreSettings() {
       });
       setSaved(true);
     } catch (e) {
-      setError(e as Error);
+      setError(new Error(errorMessage(e)));
     } finally {
       setSaving(false);
     }

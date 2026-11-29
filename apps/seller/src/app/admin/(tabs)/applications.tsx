@@ -1,8 +1,7 @@
 import { router } from 'expo-router';
-import { collection, doc, orderBy, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
 import { useState } from 'react';
 import { Linking, Text } from 'react-native';
-import { Badge, Button, Card, Chip, Empty, Loading, Row, Screen, dateTime, db, font, space, useQueryDocs, type PartnerApplication } from '@halalgo/shared';
+import { Badge, Button, Card, Chip, Empty, Loading, Row, Screen, attempt, dateTime, font, space, supabase, updateRow, useRows, type PartnerApplication } from '@halalgo/shared';
 
 const LABEL = { NEW: 'Yeni', CONTACTED: 'Əlaqə saxlanılıb', APPROVED: 'Təsdiqlənib', REJECTED: 'Rədd edilib' } as const;
 const TONE = { NEW: 'warning', CONTACTED: 'info', APPROVED: 'success', REJECTED: 'danger' } as const;
@@ -10,11 +9,8 @@ type Status = keyof typeof LABEL;
 
 export default function Applications() {
   const [filter, setFilter] = useState<Status | ''>('');
-  const q = filter
-    ? query(collection(db, 'partnerApplications'), where('status', '==', filter), orderBy('createdAt', 'desc'))
-    : query(collection(db, 'partnerApplications'), orderBy('createdAt', 'desc'));
-  const { data, loading } = useQueryDocs<PartnerApplication>(q, `apps-${filter}`);
-  const setStatus = (id: string, status: Status) => updateDoc(doc(db, 'partnerApplications', id), { status, updatedAt: serverTimestamp() });
+  const { data, loading } = useRows<PartnerApplication>({ table: 'partner_applications', eq: filter ? { status: filter } : {}, order: { column: 'created_at', ascending: false } });
+  const setStatus = (id: string, status: Status) => attempt(updateRow(supabase, 'partner_applications', id, { status, updatedAt: new Date() }));
 
   return (
     <Screen title="Tərəfdaş müraciətləri">

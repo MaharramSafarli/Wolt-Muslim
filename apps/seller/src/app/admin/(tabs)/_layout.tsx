@@ -1,9 +1,8 @@
-import { collection, query, where } from 'firebase/firestore';
-import { TabsLayout, db, useQueryDocs } from '@halalgo/shared';
+import { TabsLayout, useRows } from '@halalgo/shared';
 
 export default function AdminTabs() {
-  const apps = useQueryDocs(query(collection(db, 'partnerApplications'), where('status', '==', 'NEW')), 'apps-new');
-  const pending = useQueryDocs(query(collection(db, 'users'), where('status', '==', 'PENDING')), 'users-pending');
+  const apps = useRows({ table: 'partner_applications', select: 'id', eq: { status: 'NEW' } });
+  const pending = useRows({ table: 'profiles', select: 'id', eq: { status: 'PENDING' } });
   return (
     <TabsLayout
       tabs={[

@@ -10,7 +10,7 @@
     "expo": "*",
     "react": "*",
     "react-native": "*",
-    "firebase": "*",
+    "@supabase/supabase-js": "*",
     "zustand": "*",
     "expo-router": "*",
     "react-native-safe-area-context": "*",

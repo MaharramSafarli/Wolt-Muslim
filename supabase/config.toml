@@ -1,0 +1,9 @@
+# Supabase CLI settings (used by the "Deploy Supabase" GitHub workflow).
+project_id = "halalgo"
+
+# Both functions check the caller themselves (admin login / shared secret).
+[functions.admin-create-seller]
+verify_jwt = false
+
+[functions.push]
+verify_jwt = false

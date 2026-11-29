@@ -1,17 +1,15 @@
-import { collection, query } from 'firebase/firestore';
 import { useState } from 'react';
 import { Alert, Linking, Text, View } from 'react-native';
 import { useAuth } from '../auth';
-import { db, errorMessage } from '../firebase';
+import { errorMessage } from '../errors';
 import { azn } from '../format';
-import { useQueryDocs } from '../hooks';
 import { orderAction, rateOrder, type OrderAction } from '../ops';
-import type { Product } from '../types';
+import { supabase } from '../supabase';
 import { colors, font, space } from '../theme';
 import type { Order, WithId } from '../types';
 import { Button, Chip, ErrorText, Input, Row } from './ui';
 
-/** Runs an order status change (checked by the Firestore security rules). */
+/** Runs an order status change (checked on the server by the database functions). */
 export function useOrderAction() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -19,7 +17,7 @@ export function useOrderAction() {
     setPending(true);
     setError(null);
     try {
-      await orderAction(db, orderId, a);
+      await orderAction(supabase, orderId, a);
       return true;
     } catch (e) {
       setError(new Error(errorMessage(e)));
@@ -31,6 +29,9 @@ export function useOrderAction() {
   return { run, pending, error };
 }
 
+/** Runs a quick change (toggle, delete …) and shows a readable error if the server refuses it. */
+export const attempt = (p: Promise<unknown>) => p.catch((e) => Alert.alert('Xəta', errorMessage(e)));
+
 export const confirmAsk = (title: string, msg: string, onYes: () => void) =>
   Alert.alert(title, msg, [
     { text: 'Xeyr', style: 'cancel' },
@@ -39,22 +40,8 @@ export const confirmAsk = (title: string, msg: string, onYes: () => void) =>
 
 const PREP_OPTIONS = [10, 15, 20, 30, 45];
 
-/**
- * Without a server, prices are copied into the order by the customer's app.
- * The restaurant app compares them with its current menu and warns about any difference.
- */
-function usePriceCheck(order: WithId<Order>) {
-  const { data: products, loading } = useQueryDocs<Product>(order.status === 'PLACED' ? query(collection(db, `stores/${order.storeId}/products`)) : null, `price-check-${order.storeId}-${order.status}`);
-  if (loading || order.status !== 'PLACED') return null;
-  const problems = order.items.filter((i) => products.find((p) => p.id === i.productId)?.price !== i.price);
-  const subtotal = order.items.reduce((s, i) => s + i.price * i.quantity, 0);
-  if (subtotal !== order.subtotal || order.total !== order.subtotal + order.deliveryFee - order.discount) problems.push(order.items[0]);
-  return problems.length ? problems : null;
-}
-
 export function SellerOrderActions({ order }: { order: WithId<Order> }) {
   const a = useOrderAction();
-  const priceProblems = usePriceCheck(order);
   const [prep, setPrep] = useState(15);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
@@ -73,11 +60,6 @@ export function SellerOrderActions({ order }: { order: WithId<Order> }) {
       );
     return (
       <View>
-        {priceProblems && (
-          <Text style={{ color: colors.danger, fontWeight: '700', marginBottom: space.sm }}>
-            ⚠️ Qiymətlər menyunuzla uyğun gəlmir ({priceProblems.map((i) => i.name).join(', ')}). Yoxlamadan qəbul etməyin.
-          </Text>
-        )}
         <Text style={[font.small, { marginBottom: space.sm }]}>Hazırlanma vaxtı</Text>
         <Row gap={space.sm} style={{ flexWrap: 'wrap', marginBottom: space.md }}>
           {PREP_OPTIONS.map((p) => (
@@ -171,7 +153,7 @@ export function RateOrder({ order }: { order: WithId<Order> }) {
     setPending(true);
     setError(null);
     try {
-      await rateOrder(db, order.id, { storeRating: store, courierRating: courier || undefined, comment: comment || undefined });
+      await rateOrder(supabase, order.id, { storeRating: store, courierRating: courier || undefined, comment: comment || undefined });
     } catch (e) {
       setError(new Error(errorMessage(e)));
     } finally {

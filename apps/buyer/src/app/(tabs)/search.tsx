@@ -1,9 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { collectionGroup, getDocs } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { FlatList, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Empty, Loading, colors, db, font, radius, space } from '@halalgo/shared';
+import { Empty, Loading, colors, font, radius, space, supabase } from '@halalgo/shared';
 import { useStores } from '@/components/data';
 import { StoreCard } from '@/components/StoreCard';
 
@@ -22,10 +21,11 @@ export default function Search() {
     if (q.length < 2) return;
     let cancelled = false;
     const t = setTimeout(async () => {
-      const snap = await getDocs(collectionGroup(db, 'products'));
+      // case-insensitive match on the server; Azerbaijani letters are checked again here
+      const { data } = await supabase.from('products').select('store_id,name').eq('is_available', true).ilike('name', `%${text.trim().replace(/[%_,()]/g, ' ')}%`).limit(500);
       const ids = new Set<string>();
-      snap.docs.forEach((d) => {
-        if (d.get('isAvailable') && norm(String(d.get('name'))).includes(q)) ids.add(d.ref.parent.parent!.id);
+      (data ?? []).forEach((p: { store_id: string; name: string }) => {
+        if (norm(p.name).includes(q)) ids.add(p.store_id);
       });
       if (!cancelled) setProductStores(ids);
     }, 300);

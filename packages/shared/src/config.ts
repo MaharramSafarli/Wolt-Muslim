@@ -12,18 +12,19 @@ export const PARTNER_CONTACT = {
 
 export const DEFAULT_LOCATION = { lat: 40.4093, lng: 49.8671 }; // Baku
 
-export const FUNCTIONS_REGION = 'europe-west1';
-
 interface Extra {
   mapTilesUrl?: string;
-  cloudinary?: { cloudName?: string; uploadPreset?: string };
-  firebase?: { apiKey?: string; authDomain?: string; projectId?: string; storageBucket?: string; messagingSenderId?: string; appId?: string };
-  emulatorHost?: string;
+  supabase?: { url?: string; anonKey?: string };
+  /** true when the build includes google-services.json (push notifications via FCM) */
+  pushEnabled?: boolean;
 }
 
-/** Firebase settings are injected at build time from environment variables (see app.config.ts). */
+/** Supabase settings are injected at build time from environment variables (see app-config.js). */
 export const extra = (Constants.expoConfig?.extra ?? {}) as Extra;
-export const isFirebaseConfigured = !!(extra.firebase?.apiKey && extra.firebase?.projectId) || !!extra.emulatorHost;
+export const isBackendConfigured = !!(extra.supabase?.url && extra.supabase?.anonKey);
+
+/** Public storage bucket for store logos, covers and product photos (Supabase Storage, free 1 GB). */
+export const PHOTO_BUCKET = 'store-images';
 
 /**
  * Map tiles. Default: OpenStreetMap (free, fine for testing and light use).
@@ -32,6 +33,3 @@ export const isFirebaseConfigured = !!(extra.firebase?.apiKey && extra.firebase?
  */
 export const TILE_URL = extra.mapTilesUrl || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 export const TILE_ATTRIBUTION = '© OpenStreetMap';
-
-/** Photo uploads (free Cloudinary account). Without it, stores show colourful placeholders. */
-export const CLOUDINARY = extra.cloudinary?.cloudName && extra.cloudinary?.uploadPreset ? (extra.cloudinary as { cloudName: string; uploadPreset: string }) : null;

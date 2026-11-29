@@ -1,9 +1,8 @@
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { AppMap, Button, Chip, DEFAULT_LOCATION, ErrorText, Input, Row, Screen, colors, db, font, reverseGeocode, searchPlaces, space, useAuth, type PlaceResult } from '@halalgo/shared';
+import { AppMap, Button, Chip, DEFAULT_LOCATION, ErrorText, Input, Row, Screen, supabase, colors, errorMessage, font, insertRow, reverseGeocode, searchPlaces, space, useAuth, type PlaceResult } from '@halalgo/shared';
 import { useDelivery } from '@/store/delivery';
 
 type Suggestion = PlaceResult;
@@ -38,7 +37,7 @@ export default function NewAddress() {
       const p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       await pick({ lat: p.coords.latitude, lng: p.coords.longitude });
     } catch (e) {
-      setError(e as Error);
+      setError(new Error(errorMessage(e)));
     } finally {
       setLocating(false);
     }
@@ -74,11 +73,11 @@ export default function NewAddress() {
     setError(null);
     try {
       const a = { label, street: street.trim(), details: details.trim() || null, lat: point.lat, lng: point.lng };
-      const ref = await addDoc(collection(db, `users/${uid}/addresses`), { ...a, createdAt: serverTimestamp() });
-      setLocation({ addressId: ref.id, ...a });
+      const id = await insertRow(supabase, 'addresses', a);
+      setLocation({ addressId: id, ...a });
       router.back();
     } catch (e) {
-      setError(e as Error);
+      setError(new Error(errorMessage(e)));
     } finally {
       setLoading(false);
     }

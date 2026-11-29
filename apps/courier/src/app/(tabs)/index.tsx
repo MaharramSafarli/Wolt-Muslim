@@ -1,9 +1,8 @@
-import { collection, doc, query, updateDoc, where } from 'firebase/firestore';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Text, View } from 'react-native';
 import {
-  AppMap, Button, Card, CourierOrderActions, Empty, ErrorText, NotificationBell, OrderCard, Row, Screen, Toggle, azn, colors, db, distanceKm,
-  errorMessage, font, hasActiveDelivery, radius, showPhoneNotification, space, useAuth, useDoc, useNotifications, useOrderAction, useQueryDocs,
+  AppMap, Button, Card, CourierOrderActions, Empty, ErrorText, NotificationBell, OrderCard, Row, Screen, Toggle, azn, colors, distanceKm,
+  errorMessage, font, hasActiveDelivery, radius, setCourierOnline, showPhoneNotification, space, supabase, useAuth, useNotifications, useOrderAction, useRow, useRows,
   type Courier, type MapMarker, type Order, type WithId,
 } from '@halalgo/shared';
 import { startTracking, stopTracking } from '../../location';
@@ -14,19 +13,16 @@ export default function CourierHome() {
   const user = useAuth((s) => s.user);
   const uid = user?.id;
   const approved = user?.status === 'ACTIVE';
-  const { data: me } = useDoc<Courier>(uid ? `couriers/${uid}` : null);
+  const { data: me } = useRow<Courier>('couriers', uid);
   const online = !!me?.isOnline;
   const [busy, setBusy] = useState(false);
   const [gpsNote, setGpsNote] = useState<string | null>(null);
 
-  const { data: active } = useQueryDocs<Order>(
-    uid && approved ? query(collection(db, 'orders'), where('courierId', '==', uid), where('status', 'in', ['PREPARING', 'READY', 'PICKED_UP'])) : null,
-    `active-${uid}-${approved}`,
-  );
+  const { data: active } = useRows<Order>(uid && approved ? { table: 'orders', eq: { courier_id: uid }, in: { status: ['PREPARING', 'READY', 'PICKED_UP'] } } : null);
   // Orders accepted by restaurants that no courier has taken yet
-  const { data: pool } = useQueryDocs<Order>(
-    approved && online ? query(collection(db, 'orders'), where('courierId', '==', null), where('status', 'in', ['PREPARING', 'READY'])) : null,
-    `pool-${approved}-${online}`,
+  // (re-loaded every 15 s too: an order taken by another courier simply disappears)
+  const { data: pool } = useRows<Order>(
+    approved && online ? { table: 'orders', eq: { courier_id: null }, in: { status: ['PREPARING', 'READY'] }, order: { column: 'placed_at' }, refreshMs: 15_000 } : null,
   );
 
   const setOnline = async (v: boolean) => {
@@ -34,11 +30,11 @@ export default function CourierHome() {
     setBusy(true);
     try {
       if (v) {
-        await updateDoc(doc(db, 'couriers', uid), { isOnline: true });
+        await setCourierOnline(supabase, true);
         setGpsNote(await startTracking());
       } else {
         await stopTracking();
-        await updateDoc(doc(db, 'couriers', uid), { isOnline: false });
+        await setCourierOnline(supabase, false);
         setGpsNote(null);
       }
     } catch (e) {
@@ -138,8 +134,8 @@ function PoolCard({ order, km, me }: { order: WithId<Order>; km: number | null; 
   const claim = async () => {
     if (!user || !me) return;
     setBusyErr(null);
-    if (await hasActiveDelivery(db, user.id)) return setBusyErr('Əvvəlcə aktiv çatdırılmanı tamamlayın');
-    await a.run(order.id, { action: 'claim', courier: { id: user.id, name: user.name, phone: user.phone, vehicle: me.vehicle, lat: me.lat, lng: me.lng } });
+    if (await hasActiveDelivery(supabase, user.id).catch(() => false)) return setBusyErr('Əvvəlcə aktiv çatdırılmanı tamamlayın');
+    await a.run(order.id, { action: 'claim' });
   };
   return (
     <Card style={{ marginBottom: space.md, borderColor: colors.primary, borderWidth: 2 }}>

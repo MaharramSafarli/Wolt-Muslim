@@ -1,19 +1,18 @@
-import { collection, orderBy, query, where } from 'firebase/firestore';
 import { useState } from 'react';
 import { Linking, Text, View } from 'react-native';
-import { Badge, Button, Card, Chip, Empty, ErrorText, Loading, Row, Screen, dateTime, db, errorMessage, font, setUserStatus, space, useQueryDocs, type Role, type User, type WithId } from '@halalgo/shared';
+import { Badge, Button, Card, Chip, Empty, ErrorText, Loading, Row, Screen, dateTime, errorMessage, font, setUserStatus, space, supabase, useRows, type Role, type User, type WithId } from '@halalgo/shared';
 
 const ROLE: Record<Role, string> = { COURIER: 'Kuryer', BUYER: 'Müştəri', SELLER: 'Satıcı', ADMIN: 'Admin' };
 
 export default function AdminUsers() {
   const [role, setRole] = useState<Role>('COURIER');
-  const { data, loading } = useQueryDocs<User>(query(collection(db, 'users'), where('role', '==', role), orderBy('createdAt', 'desc')), `users-${role}`);
+  const { data, loading } = useRows<User>({ table: 'profiles', eq: { role }, order: { column: 'created_at', ascending: false }, limit: 500 });
   const [error, setError] = useState<Error | null>(null);
   const sorted = [...data].sort((a, b) => Number(b.status === 'PENDING') - Number(a.status === 'PENDING'));
   const setStatus = async (u: WithId<User>, status: User['status']) => {
     setError(null);
     try {
-      await setUserStatus(db, u.id, status, u);
+      await setUserStatus(supabase, u.id, status);
     } catch (e) {
       setError(new Error(errorMessage(e)));
     }

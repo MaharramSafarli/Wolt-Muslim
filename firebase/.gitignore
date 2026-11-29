@@ -1,6 +1,0 @@
-node_modules/
-functions/lib/
-*.log
-.firebase/
-functions/.secret.local
-service-account*.json

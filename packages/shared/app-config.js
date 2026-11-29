@@ -29,15 +29,17 @@ function loadRootEnv() {
 module.exports = function makeConfig(o) {
   loadRootEnv();
   const env = process.env;
-  const emulatorHost = env.FIREBASE_EMULATOR_HOST || undefined;
+  // Push notifications (FCM) need google-services.json from a free Firebase project (Cloud Messaging only).
+  const googleServices = path.join(ROOT, 'google-services.json');
+  const pushEnabled = fs.existsSync(googleServices);
 
   const plugins = [
     'expo-router',
     ['expo-notifications', { color: '#009DE0', defaultChannel: 'orders' }],
     ...(o.plugins || []),
   ];
-  // Local emulator runs over plain http; allow it only for such development builds.
-  if (emulatorHost) plugins.push(['expo-build-properties', { android: { usesCleartextTraffic: true } }]);
+  // A local Supabase (http://192.168.x.x:54321) needs plain http; allow it only for such development builds.
+  if (/^http:\/\//.test(env.SUPABASE_URL || '')) plugins.push(['expo-build-properties', { android: { usesCleartextTraffic: true } }]);
 
   return {
     expo: {
@@ -61,21 +63,15 @@ module.exports = function makeConfig(o) {
         // Added by default libraries but not used by these apps
         blockedPermissions: ['android.permission.SYSTEM_ALERT_WINDOW', 'android.permission.READ_EXTERNAL_STORAGE', 'android.permission.WRITE_EXTERNAL_STORAGE'],
         predictiveBackGestureEnabled: false,
+        ...(pushEnabled ? { googleServicesFile: googleServices } : {}),
       },
       plugins,
       extra: {
         router: {},
-        emulatorHost,
         mapTilesUrl: env.MAP_TILES_URL || undefined,
-        cloudinary: { cloudName: env.CLOUDINARY_CLOUD_NAME || undefined, uploadPreset: env.CLOUDINARY_UPLOAD_PRESET || undefined },
-        firebase: {
-          apiKey: env.FIREBASE_API_KEY,
-          authDomain: env.FIREBASE_AUTH_DOMAIN,
-          projectId: env.FIREBASE_PROJECT_ID,
-          storageBucket: env.FIREBASE_STORAGE_BUCKET,
-          messagingSenderId: env.FIREBASE_MESSAGING_SENDER_ID,
-          appId: env.FIREBASE_APP_ID,
-        },
+        // The anon key is public by design (Row Level Security protects the data).
+        supabase: { url: (env.SUPABASE_URL || '').trim().replace(/\/+$/, '') || undefined, anonKey: (env.SUPABASE_ANON_KEY || '').trim() || undefined },
+        pushEnabled,
         ...(env.EAS_PROJECT_ID ? { eas: { projectId: env.EAS_PROJECT_ID } } : {}),
       },
     },

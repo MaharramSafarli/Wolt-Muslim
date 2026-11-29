@@ -1,13 +1,12 @@
-import { collection, query } from 'firebase/firestore';
-import { Empty, Loading, Screen, db, useAuth, useQueryDocs } from '@halalgo/shared';
+import { Empty, Loading, Screen, useAuth, useRows } from '@halalgo/shared';
 import { useStores } from '@/components/data';
 import { StoreCard } from '@/components/StoreCard';
 
 export default function Favorites() {
   const uid = useAuth((s) => s.user?.id);
-  const { data: favs, loading } = useQueryDocs<object>(uid ? query(collection(db, `users/${uid}/favorites`)) : null, `favs-${uid}`);
+  const { data: favs, loading } = useRows<{ storeId: string }>(uid ? { table: 'favorites', eq: { user_id: uid } } : null);
   const { stores } = useStores();
-  const ids = new Set(favs.map((f) => f.id));
+  const ids = new Set(favs.map((f) => f.storeId));
   const list = stores.filter((s) => ids.has(s.id));
   return (
     <Screen back title="Sevimlilər">

@@ -1,9 +1,9 @@
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BRAND, PARTNER_CONTACT } from '../config';
-import { db } from '../firebase';
+import { insertOnly } from '../ops';
+import { supabase } from '../supabase';
 import { isValidPhone, normalizePhone } from '../format';
 import { colors, font, space } from '../theme';
 import { Screen } from './Screen';
@@ -24,7 +24,7 @@ export function PartnerScreen() {
     setLoading(true);
     setError(null);
     try {
-      await addDoc(collection(db, 'partnerApplications'), {
+      await insertOnly(supabase, 'partner_applications', {
         businessName: f.businessName.trim(),
         contactName: f.contactName.trim(),
         phone: normalizePhone(f.phone),
@@ -32,8 +32,6 @@ export function PartnerScreen() {
         address: f.address.trim(),
         category: f.category,
         message: f.message.trim() || null,
-        status: 'NEW',
-        createdAt: serverTimestamp(),
       });
       setSent(true);
     } catch {

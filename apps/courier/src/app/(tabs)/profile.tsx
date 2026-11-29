@@ -1,16 +1,15 @@
-import { doc, updateDoc } from 'firebase/firestore';
-import { ProfileScreen, db, useAuth, useDoc, vehicleEmoji, vehicleLabel, type Courier } from '@halalgo/shared';
+import { ProfileScreen, setCourierOnline, supabase, useAuth, useRow, vehicleEmoji, vehicleLabel, type Courier } from '@halalgo/shared';
 import { stopTracking } from '../../location';
 
 export default function CourierProfile() {
   const uid = useAuth((s) => s.user?.id);
-  const { data } = useDoc<Courier>(uid ? `couriers/${uid}` : null);
+  const { data } = useRow<Courier>('couriers', uid);
   return (
     <ProfileScreen
       subtitle={data ? `${vehicleEmoji[data.vehicle]} ${vehicleLabel[data.vehicle]}` : 'Kuryer'}
       onLogout={async () => {
         await stopTracking();
-        if (uid) await updateDoc(doc(db, 'couriers', uid), { isOnline: false });
+        if (uid) await setCourierOnline(supabase, false).catch(() => {});
       }}
     />
   );

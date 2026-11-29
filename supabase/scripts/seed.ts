@@ -1,21 +1,17 @@
 /**
- * Creates the admin account and (optionally) demo data.
+ * Creates (or updates) the admin account and, with --demo, demo stores and test accounts.
+ * Uses the server-side key, so it runs only in GitHub Actions ("Deploy Supabase") or the tests.
  *
- * Emulator:   npm test               (seeds automatically)
- * Real project:
- *   GOOGLE_APPLICATION_CREDENTIALS=service-account.json \
- *   ADMIN_PHONE=+994501234567 ADMIN_PASSWORD='strong-password' \
+ *   SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… ADMIN_PHONE=+994501234567 ADMIN_PASSWORD='…' \
  *   npx tsx scripts/seed.ts [--demo]
  */
-import { initializeApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { createClient } from '@supabase/supabase-js';
 
-const emulator = !!process.env.FIRESTORE_EMULATOR_HOST;
-const demo = emulator || process.argv.includes('--demo');
-initializeApp(emulator ? { projectId: process.env.GCLOUD_PROJECT ?? 'demo-halalgo' } : undefined);
-const db = getFirestore();
-const auth = getAuth();
+const url = process.env.SUPABASE_URL;
+const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+if (!url || !key) throw new Error('Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY');
+const demo = process.argv.includes('--demo');
+const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 
 const normalizePhone = (s: string) => {
   const t = s.replace(/[\s\-()]/g, '');
@@ -23,17 +19,27 @@ const normalizePhone = (s: string) => {
 };
 const phoneToEmail = (p: string) => `${normalizePhone(p).slice(1)}@phone.halalgo.app`;
 
-async function user(rawPhone: string, password: string, name: string, role: string, status = 'ACTIVE') {
+function check<T>(r: { data: T; error: { message: string } | null }, what: string): T {
+  if (r.error) throw new Error(`${what}: ${r.error.message}`);
+  return r.data;
+}
+
+/** Creates the login (or resets its password) and gives the profile its role. */
+async function user(rawPhone: string, password: string, name: string, role: 'BUYER' | 'COURIER' | 'SELLER' | 'ADMIN', status: 'ACTIVE' | 'PENDING' = 'ACTIVE') {
   const phone = normalizePhone(rawPhone);
-  const email = phoneToEmail(phone);
-  let uid: string;
-  try {
-    uid = (await auth.getUserByEmail(email)).uid;
-  } catch {
-    uid = (await auth.createUser({ email, password, displayName: name })).uid;
+  const existing = check(await db.from('profiles').select('id').eq('phone', phone).maybeSingle(), 'find user');
+  let id: string;
+  if (existing) {
+    id = existing.id;
+    check(await db.auth.admin.updateUserById(id, { password }), 'update password');
+  } else {
+    const r = await db.auth.admin.createUser({ email: phoneToEmail(phone), password, email_confirm: true, user_metadata: { name, role: role === 'COURIER' ? 'COURIER' : 'BUYER' } });
+    if (r.error || !r.data.user) throw new Error(`create ${phone}: ${r.error?.message}`);
+    id = r.data.user.id;
   }
-  await db.doc(`users/${uid}`).set({ name, phone, role, status, createdAt: FieldValue.serverTimestamp() }, { merge: true });
-  return uid;
+  if (role === 'ADMIN' || role === 'SELLER') check(await db.rpc('service_set_role', { p_user: id, p_role: role }), 'set role');
+  check(await db.from('profiles').update({ name, status }).eq('id', id), 'profile');
+  return id;
 }
 
 type Menu = Record<string, [string, number, string?][]>;
@@ -54,37 +60,47 @@ const stores: { name: string; description: string; type: 'RESTAURANT' | 'STORE';
 
 async function main() {
   const adminPhone = normalizePhone(process.env.ADMIN_PHONE ?? '+994500000000');
-  const adminPassword = process.env.ADMIN_PASSWORD ?? 'admin123';
-  if (!emulator && !process.env.ADMIN_PASSWORD) throw new Error('Set ADMIN_PASSWORD for a real project');
+  const adminPassword = process.env.ADMIN_PASSWORD ?? (process.env.CI_TEST ? 'admin123' : '');
+  if (adminPassword.length < 8 && !process.env.CI_TEST) throw new Error('Set ADMIN_PASSWORD (at least 8 characters)');
   await user(adminPhone, adminPassword, 'Admin', 'ADMIN');
   console.log('Admin:', adminPhone);
   if (!demo) return;
 
   const buyer = await user('+994501111111', 'buyer123', 'Aysel Məmmədova', 'BUYER');
-  await db.doc(`users/${buyer}/addresses/home`).set({ label: 'Ev', street: 'Xətai pr. 20, Bakı', details: 'Mənzil 14, 3-cü mərtəbə', lat: 40.383, lng: 49.871, createdAt: FieldValue.serverTimestamp() });
+  const hasAddr = check(await db.from('addresses').select('id').eq('user_id', buyer).limit(1), 'addresses');
+  if (!hasAddr.length) check(await db.from('addresses').insert({ user_id: buyer, label: 'Ev', street: 'Xətai pr. 20, Bakı', details: 'Mənzil 14, 3-cü mərtəbə', lat: 40.383, lng: 49.871 }), 'address');
   const courier = await user('+994502222222', 'courier123', 'Rəşad Əliyev', 'COURIER');
-  await db.doc(`couriers/${courier}`).set({ name: 'Rəşad Əliyev', phone: '+994502222222', vehicle: 'SCOOTER', isOnline: false, lat: 40.38, lng: 49.852, heading: null, lastSeenAt: null });
-  const pending = await user('+994502222223', 'courier123', 'Elvin Quliyev', 'COURIER', 'PENDING');
-  await db.doc(`couriers/${pending}`).set({ name: 'Elvin Quliyev', phone: '+994502222223', vehicle: 'BICYCLE', isOnline: false });
+  check(await db.from('couriers').update({ lat: 40.38, lng: 49.852, is_online: false }).eq('id', courier), 'courier');
+  await user('+994502222223', 'courier123', 'Elvin Quliyev', 'COURIER', 'PENDING');
 
   for (const [i, s] of stores.entries()) {
     const phone = `+99455333333${i}`;
     const owner = await user(phone, 'seller123', `${s.name} sahibi`, 'SELLER');
-    const { menu, ...data } = s;
-    const storeRef = db.doc(`stores/demo-${i}`);
-    await storeRef.set({ ...data, ownerId: owner, phone, logoUrl: null, coverUrl: null, deliveryRadiusKm: 8, opensAt: '00:00', closesAt: '00:00', isOpen: true, isActive: true, createdAt: FieldValue.serverTimestamp() });
+    const found = check(await db.from('stores').select('id').eq('owner_id', owner).eq('name', s.name).maybeSingle(), 'store');
+    if (found) continue;
+    const { menu, ...d } = s;
+    const store = check(
+      await db.from('stores').insert({
+        owner_id: owner, name: d.name, description: d.description, type: d.type, tags: d.tags, address: d.address, lat: d.lat, lng: d.lng,
+        delivery_fee: d.deliveryFee, min_order: d.minOrder, avg_prep_minutes: d.avgPrepMinutes, rating: d.rating, rating_count: d.ratingCount,
+        phone, delivery_radius_km: 8, opens_at: '00:00', closes_at: '00:00', is_open: true, is_active: true,
+      }).select('id').single(),
+      'insert store',
+    );
     let c = 0;
     for (const [catName, products] of Object.entries(menu)) {
-      const catRef = storeRef.collection('categories').doc(`c${c}`);
-      await catRef.set({ name: catName, sort: c });
-      for (const [p, [name, price, description]] of products.entries()) {
-        await storeRef.collection('products').doc(`c${c}p${p}`).set({ categoryId: catRef.id, name, price, description: description ?? '', imageUrl: null, isAvailable: true, sort: p });
-      }
-      c++;
+      const cat = check(await db.from('menu_categories').insert({ store_id: store.id, name: catName, sort: c++ }).select('id').single(), 'category');
+      check(
+        await db.from('products').insert(products.map(([name, price, description], p) => ({ store_id: store.id, category_id: cat.id, name, price, description: description ?? '', sort: p }))),
+        'products',
+      );
     }
   }
-  await db.doc('promoCodes/XOSGELDIN').set({ percentOff: 20, minSubtotal: 1000, isActive: true, createdAt: FieldValue.serverTimestamp() });
-  await db.collection('partnerApplications').add({ businessName: 'Dadlı Döner', contactName: 'Kamran Hüseynov', phone: '+994507777777', email: null, address: 'Neftçilər pr. 100, Bakı', category: 'Restoran', message: 'Salam, döner restoranımızı əlavə etmək istəyirik.', status: 'NEW', createdAt: FieldValue.serverTimestamp() });
+  check(await db.from('promo_codes').upsert({ code: 'XOSGELDIN', percent_off: 20, min_subtotal: 1000, is_active: true }), 'promo');
+  const apps = check(await db.from('partner_applications').select('id').eq('phone', '+994507777777'), 'applications');
+  if (!apps.length) {
+    check(await db.from('partner_applications').insert({ business_name: 'Dadlı Döner', contact_name: 'Kamran Hüseynov', phone: '+994507777777', address: 'Neftçilər pr. 100, Bakı', category: 'Restoran', message: 'Salam, döner restoranımızı əlavə etmək istəyirik.' }), 'application');
+  }
   console.log('Demo data created.');
 }
 

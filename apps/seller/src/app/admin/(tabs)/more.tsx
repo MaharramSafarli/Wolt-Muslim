@@ -1,12 +1,11 @@
-import { collection, deleteDoc, doc, limit, orderBy, query, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { Button, Card, Chip, ErrorText, IconButton, Input, OrderCard, ProfileScreen, Row, Toggle, azn, colors, db, font, parseAzn, space, useQueryDocs, type Order, type PromoCode } from '@halalgo/shared';
+import { Button, Card, Chip, ErrorText, IconButton, Input, OrderCard, ProfileScreen, Row, Toggle, attempt, azn, colors, deleteRows, errorMessage, font, insertOnly, parseAzn, space, supabase, updateRow, useRows, type Order, type PromoCode } from '@halalgo/shared';
 
 export default function AdminMore() {
   const [section, setSection] = useState<'promos' | 'orders'>('promos');
-  const promos = useQueryDocs<PromoCode>(query(collection(db, 'promoCodes')), 'promos');
-  const orders = useQueryDocs<Order>(section === 'orders' ? query(collection(db, 'orders'), orderBy('placedAt', 'desc'), limit(100)) : null, `all-orders-${section}`);
+  const promos = useRows<PromoCode>({ table: 'promo_codes', order: { column: 'created_at', ascending: false } });
+  const orders = useRows<Order>(section === 'orders' ? { table: 'orders', order: { column: 'placed_at', ascending: false }, limit: 100 } : null);
   const [code, setCode] = useState('');
   const [percent, setPercent] = useState('');
   const [min, setMin] = useState('');
@@ -17,12 +16,12 @@ export default function AdminMore() {
     const pct = Number(percent);
     if (!(pct >= 1 && pct <= 100)) return setError(new Error('Endirim 1–100% olmalıdır'));
     try {
-      await setDoc(doc(db, 'promoCodes', code.trim().toUpperCase()), { percentOff: pct, minSubtotal: min ? parseAzn(min) : 0, isActive: true, createdAt: serverTimestamp() });
+      await insertOnly(supabase, 'promo_codes', { code: code.trim().toUpperCase(), percentOff: pct, minSubtotal: min ? parseAzn(min) : 0, isActive: true });
       setCode('');
       setPercent('');
       setMin('');
     } catch (e) {
-      setError(e as Error);
+      setError(new Error(errorMessage(e)));
     }
   };
 
@@ -45,16 +44,16 @@ export default function AdminMore() {
             <Button title="Yarat" size="md" disabled={code.trim().length < 3 || !percent} onPress={create} />
           </Card>
           {promos.data.map((p) => (
-            <Card key={p.id} style={{ marginBottom: space.sm }}>
+            <Card key={p.code} style={{ marginBottom: space.sm }}>
               <Row style={{ justifyContent: 'space-between' }}>
                 <View style={{ flex: 1 }}>
-                  <Text style={font.h3}>{p.id}</Text>
+                  <Text style={font.h3}>{p.code}</Text>
                   <Text style={font.small}>
                     {p.percentOff ? `${p.percentOff}%` : azn(p.amountOff ?? 0)} · min {azn(p.minSubtotal)}
                   </Text>
                 </View>
-                <Toggle value={p.isActive} onChange={(v) => updateDoc(doc(db, 'promoCodes', p.id), { isActive: v })} />
-                <IconButton icon="trash-outline" size={34} color={colors.danger} onPress={() => deleteDoc(doc(db, 'promoCodes', p.id))} />
+                <Toggle value={p.isActive} onChange={(v) => attempt(updateRow(supabase, 'promo_codes', p.code, { isActive: v }, 'code'))} />
+                <IconButton icon="trash-outline" size={34} color={colors.danger} onPress={() => attempt(deleteRows(supabase, 'promo_codes', { code: p.code }))} />
               </Row>
             </Card>
           ))}

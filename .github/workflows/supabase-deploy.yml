@@ -1,0 +1,104 @@
+# Sets up the free Supabase project: database tables + security rules + server functions,
+# the two Edge Functions, push settings, and the admin account.
+# Run: GitHub → Actions → "Deploy Supabase" → Run workflow. Safe to run again at any time.
+name: Deploy Supabase
+
+on:
+  workflow_dispatch:
+    inputs:
+      demo:
+        description: 'Also add demo restaurants and test accounts'
+        type: boolean
+        default: false
+
+concurrency:
+  group: supabase-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Check secrets
+        run: |
+          missing=""
+          for v in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD PROJECT_REF; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing GitHub secrets:$missing (PROJECT_REF = secret SUPABASE_PROJECT_REF). See README."
+            exit 1
+          fi
+          # people often paste the whole URL instead of the reference ID
+          ref="${PROJECT_REF#https://}"; ref="${ref%%.*}"; ref="${ref##*/}"
+          echo "PROJECT_REF=$ref" >> "$GITHUB_ENV"
+
+      - name: Link project
+        run: supabase link --project-ref "$PROJECT_REF" -p "$SUPABASE_DB_PASSWORD"
+
+      - name: Database (tables, security, functions)
+        run: supabase db push --linked -p "$SUPABASE_DB_PASSWORD" --include-all
+
+      - name: Edge Functions
+        run: |
+          supabase functions deploy admin-create-seller --project-ref "$PROJECT_REF" --no-verify-jwt
+          supabase functions deploy push --project-ref "$PROJECT_REF" --no-verify-jwt
+
+      - name: Server keys
+        env:
+          SERVICE_KEY_SECRET: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          # read with the access token; an optional SUPABASE_SERVICE_ROLE_KEY secret overrides it
+          SERVICE="$SERVICE_KEY_SECRET"
+          if [ -z "$SERVICE" ]; then
+            supabase projects api-keys --project-ref "$PROJECT_REF" -o json > /tmp/keys.json
+            SERVICE=$(jq -r '(map(select(.name == "service_role"))[0].api_key) // (map(select(.type == "secret"))[0].api_key) // empty' /tmp/keys.json)
+            rm -f /tmp/keys.json
+          fi
+          [ -n "$SERVICE" ] || { echo "::error::Could not read the service key. Add it as the secret SUPABASE_SERVICE_ROLE_KEY (Project Settings → API keys → service_role / secret)."; exit 1; }
+          echo "::add-mask::$SERVICE"
+          echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE" >> "$GITHUB_ENV"
+          echo "SUPABASE_URL=https://$PROJECT_REF.supabase.co" >> "$GITHUB_ENV"
+
+      - name: Push notification settings
+        env:
+          FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
+        run: |
+          # a fresh random secret shared by the database trigger and the push function
+          PUSH_SECRET=$(openssl rand -hex 32)
+          echo "::add-mask::$PUSH_SECRET"
+          if [ -n "$FCM_SERVICE_ACCOUNT" ]; then
+            printf '%s' "$FCM_SERVICE_ACCOUNT" | jq -e .project_id >/dev/null || { echo "::error::FCM_SERVICE_ACCOUNT is not a valid service-account JSON"; exit 1; }
+            supabase secrets set --project-ref "$PROJECT_REF" PUSH_SECRET="$PUSH_SECRET" FCM_SERVICE_ACCOUNT="$FCM_SERVICE_ACCOUNT" >/dev/null
+          else
+            echo "::notice::FCM_SERVICE_ACCOUNT not set — notifications work while the apps are open/in background; no push when fully closed."
+            supabase secrets set --project-ref "$PROJECT_REF" PUSH_SECRET="$PUSH_SECRET" >/dev/null
+          fi
+          for kv in "functions_url|$SUPABASE_URL/functions/v1" "push_secret|$PUSH_SECRET"; do
+            k="${kv%%|*}"; v="${kv#*|}"
+            curl -sf -X POST "$SUPABASE_URL/rest/v1/rpc/service_set_setting" \
+              -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+              -H "Content-Type: application/json" -d "$(jq -nc --arg k "$k" --arg v "$v" '{p_key: $k, p_value: $v}')" >/dev/null \
+              || { echo "::error::Could not save setting $k"; exit 1; }
+          done
+
+      - name: Create admin account
+        env:
+          ADMIN_PHONE: ${{ secrets.ADMIN_PHONE }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: |
+          if [ -z "$ADMIN_PHONE" ] || [ -z "$ADMIN_PASSWORD" ]; then echo "::warning::ADMIN_PHONE / ADMIN_PASSWORD not set — admin not created"; exit 0; fi
+          npm ci
+          cd supabase && npx tsx scripts/seed.ts ${{ inputs.demo && '--demo' || '' }}

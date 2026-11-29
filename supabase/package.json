@@ -1,0 +1,12 @@
+{
+  "name": "@halalgo/supabase",
+  "private": true,
+  "scripts": {
+    "test": "bash tests/run.sh",
+    "seed": "tsx scripts/seed.ts"
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "^2.119.2",
+    "tsx": "^4.23.15"
+  }
+}

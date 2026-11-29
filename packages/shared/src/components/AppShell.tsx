@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useAuth } from '../auth';
-import { isFirebaseConfigured } from '../config';
+import { isBackendConfigured } from '../config';
 import { useNotificationFeed } from '../notifications';
 import { colors } from '../theme';
 import { NotificationBanner } from './NotificationBanner';
@@ -28,10 +28,10 @@ export function AppShell({ children }: { children?: ReactNode }) {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      {isFirebaseConfigured ? (
+      {isBackendConfigured ? (
         <Inner>{children}</Inner>
       ) : (
-        <Empty icon="construct-outline" title="Tətbiq konfiqurasiya edilməyib" text="Firebase parametrləri bu quruluşa əlavə edilməyib (README-yə baxın)." />
+        <Empty icon="construct-outline" title="Tətbiq konfiqurasiya edilməyib" text="Supabase parametrləri (SUPABASE_URL, SUPABASE_ANON_KEY) bu quruluşa əlavə edilməyib (README-yə baxın)." />
       )}
     </SafeAreaProvider>
   );

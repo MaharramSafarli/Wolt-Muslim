@@ -1,8 +1,11 @@
-import type { Timestamp } from 'firebase/firestore';
 import type { OrderStatus, Vehicle } from './types';
 
-type TimeLike = Timestamp | Date | null | undefined;
-export const toDate = (t: TimeLike): Date | null => (t ? (t instanceof Date ? t : t.toDate()) : null);
+type TimeLike = Date | string | number | null | undefined;
+export const toDate = (t: TimeLike): Date | null => {
+  if (t == null || t === '') return null;
+  const d = t instanceof Date ? t : new Date(t);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
 
 /** 2540 -> "25,40 ₼" */
 export const azn = (q: number) => `${(q / 100).toFixed(2).replace('.', ',')} ₼`;
@@ -72,5 +75,12 @@ export const normalizePhone = (s: string) => {
   return t.startsWith('+') ? t : t.startsWith('994') ? `+${t}` : t.startsWith('0') ? `+994${t.slice(1)}` : `+994${t}`;
 };
 export const isValidPhone = (s: string) => /^\+994\d{9}$/.test(normalizePhone(s));
-/** Firebase Auth account behind a phone + password login. */
+/** Login e-mail behind a phone + password login (no SMS provider needed). */
 export const phoneToEmail = (phone: string) => `${normalizePhone(phone).slice(1)}@phone.halalgo.app`;
+
+export function randomPassword() {
+  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+  let s = '';
+  for (let i = 0; i < 10; i++) s += chars[Math.floor(Math.random() * chars.length)];
+  return s;
+}

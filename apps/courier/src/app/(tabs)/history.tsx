@@ -1,12 +1,10 @@
-import { collection, limit, orderBy, query, where } from 'firebase/firestore';
 import { Text, View } from 'react-native';
-import { Card, Empty, Loading, OrderCard, Row, Screen, azn, colors, db, font, space, toDate, useAuth, useQueryDocs, type Order } from '@halalgo/shared';
+import { Card, Empty, Loading, OrderCard, Row, Screen, azn, colors, font, space, toDate, useAuth, useRows, type Order } from '@halalgo/shared';
 
 export default function CourierHistory() {
   const uid = useAuth((s) => s.user?.id);
-  const { data, loading } = useQueryDocs<Order>(
-    uid ? query(collection(db, 'orders'), where('courierId', '==', uid), where('status', '==', 'DELIVERED'), orderBy('deliveredAt', 'desc'), limit(200)) : null,
-    `history-${uid}`,
+  const { data, loading } = useRows<Order>(
+    uid ? { table: 'orders', eq: { courier_id: uid, status: 'DELIVERED' }, order: { column: 'delivered_at', ascending: false }, limit: 200 } : null,
   );
   if (loading) return <Loading />;
   const startOfDay = new Date();
