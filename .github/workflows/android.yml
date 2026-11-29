@@ -20,8 +20,6 @@ jobs:
       matrix:
         app: [buyer, courier, seller]
     env:
-      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
       MAP_TILES_URL: ${{ secrets.MAP_TILES_URL }}
       ANDROID_VERSION_CODE: ${{ github.run_number }}
       EXPO_NO_TELEMETRY: 1
@@ -43,23 +41,31 @@ jobs:
       - name: Settings check
         env:
           PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
             echo "::error::SUPABASE_URL / SUPABASE_ANON_KEY secrets are missing."; exit 1
           fi
-          URL="$(printf '%s' "$SUPABASE_URL" | tr -d '[:space:]')"; URL="${URL%/}"
-          if ! printf '%s' "$URL" | grep -Eq '^https://[a-z0-9]+\.supabase\.co$'; then
-            echo "::error::SUPABASE_URL must look like https://abcdefghijklmnop.supabase.co (Project Settings → Data API → Project URL), nothing more."; exit 1
+          # Accept a pasted URL with extra parts (…/rest/v1, dashboard link) — the project ID is what matters.
+          RAW="$(printf '%s' "$SUPABASE_URL" | tr -d '[:space:]')"
+          ref="$(printf '%s' "$RAW" | grep -Eo '[a-z0-9]{20}' | head -1 || true)"
+          clean_ref="$(printf '%s' "$PROJECT_REF" | tr -d '[:space:]')"; clean_ref="${clean_ref#https://}"; clean_ref="${clean_ref%%.*}"
+          [ -n "$ref" ] || ref="$clean_ref"
+          if [ -z "$ref" ]; then echo "::error::Could not find the project ID in SUPABASE_URL or SUPABASE_PROJECT_REF."; exit 1; fi
+          if [ -n "$clean_ref" ] && [ "$ref" != "$clean_ref" ]; then
+            echo "::warning::SUPABASE_URL and SUPABASE_PROJECT_REF point to different projects — using SUPABASE_PROJECT_REF."
+            ref="$clean_ref"
           fi
-          ref="${URL#https://}"; ref="${ref%%.*}"
-          if [ -n "$PROJECT_REF" ] && [ "$ref" != "$PROJECT_REF" ]; then
-            echo "::error::SUPABASE_URL belongs to another project than SUPABASE_PROJECT_REF. Use the URL of the same project."; exit 1
-          fi
-          code=$(curl -s -o /dev/null -w '%{http_code}' "$URL/auth/v1/settings" -H "apikey: $(printf '%s' "$SUPABASE_ANON_KEY" | tr -d '[:space:]')")
+          URL="https://$ref.supabase.co"
+          echo "SUPABASE_URL=$URL" >> "$GITHUB_ENV"
+          KEY="$(printf '%s' "$SUPABASE_ANON_KEY" | tr -d '[:space:]')"
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$URL/auth/v1/settings" -H "apikey: $KEY")
           echo "Supabase answered: HTTP $code"
           if [ "$code" != 200 ]; then
             echo "::error::SUPABASE_ANON_KEY is not accepted by this project (HTTP $code). Copy the anon public key (or Publishable key) of the same project again."; exit 1
           fi
+          echo "SUPABASE_ANON_KEY=$KEY" >> "$GITHUB_ENV"   # (masked: it came from a secret)
           echo "Supabase URL and key are OK."
 
       - name: Push notifications file (optional)
