@@ -83,6 +83,7 @@ once for each row:
 | `SUPABASE_ANON_KEY` | anon / publishable key from 2.3 |
 | `SUPABASE_ACCESS_TOKEN` | token from 2.4 |
 | `SUPABASE_DB_PASSWORD` | database password from 1.2 |
+| `SUPABASE_SERVICE_ROLE_KEY` | ⚙️ Project Settings → **API Keys** → **service_role** key (click *Reveal*; or a **Secret key** `sb_secret_…`). Keep it private — only GitHub gets it |
 | `ADMIN_PHONE` | your number, e.g. `+994501234567` |
 | `ADMIN_PASSWORD` | a strong password for the admin login (at least 8 characters) |
 

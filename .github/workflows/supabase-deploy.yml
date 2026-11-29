@@ -45,11 +45,19 @@ jobs:
           ref="${PROJECT_REF#https://}"; ref="${ref%%.*}"; ref="${ref##*/}"
           echo "PROJECT_REF=$ref" >> "$GITHUB_ENV"
 
-      - name: Link project
-        run: supabase link --project-ref "$PROJECT_REF" -p "$SUPABASE_DB_PASSWORD"
-
       - name: Database (tables, security, functions)
-        run: supabase db push --linked -p "$SUPABASE_DB_PASSWORD" --include-all
+        run: |
+          # GitHub's servers have no IPv6, so connect through Supabase's IPv4 connection pooler (session mode).
+          curl -sf "https://api.supabase.com/v1/projects/$PROJECT_REF/config/database/pooler" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" > /tmp/pooler.json \
+            || { echo "::error::Could not read the database address. Check SUPABASE_ACCESS_TOKEN and SUPABASE_PROJECT_REF."; exit 1; }
+          HOST=$(jq -r 'if type == "array" then . else [.] end | (map(select(.database_type == "PRIMARY")) + .) | .[0].db_host // empty' /tmp/pooler.json)
+          [ -n "$HOST" ] || { echo "::error::No pooler address found"; cat /tmp/pooler.json | jq 'del(.. | .connection_string?)' ; exit 1; }
+          PW=$(jq -rn --arg p "$SUPABASE_DB_PASSWORD" '$p | @uri')
+          echo "::add-mask::$PW"
+          DB_URL="postgresql://postgres.$PROJECT_REF:$PW@$HOST:5432/postgres"
+          echo "::add-mask::$DB_URL"
+          supabase db push --db-url "$DB_URL" --include-all --yes
 
       - name: Edge Functions
         run: |
