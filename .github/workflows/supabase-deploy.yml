@@ -46,16 +46,35 @@ jobs:
           echo "PROJECT_REF=$ref" >> "$GITHUB_ENV"
 
       - name: Database (tables, security, functions)
+        env:
+          DB_URL_SECRET: ${{ secrets.SUPABASE_DB_URL }}
         run: |
-          # GitHub's servers have no IPv6, so connect through Supabase's IPv4 connection pooler (session mode).
-          curl -sf "https://api.supabase.com/v1/projects/$PROJECT_REF/config/database/pooler" \
-            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" > /tmp/pooler.json \
-            || { echo "::error::Could not read the database address. Check SUPABASE_ACCESS_TOKEN and SUPABASE_PROJECT_REF."; exit 1; }
-          HOST=$(jq -r 'if type == "array" then . else [.] end | (map(select(.database_type == "PRIMARY")) + .) | .[0].db_host // empty' /tmp/pooler.json)
-          [ -n "$HOST" ] || { echo "::error::No pooler address found"; cat /tmp/pooler.json | jq 'del(.. | .connection_string?)' ; exit 1; }
+          # GitHub's servers have no IPv6, so connect through Supabase's IPv4 connection pooler (session mode, port 5432).
           PW=$(jq -rn --arg p "$SUPABASE_DB_PASSWORD" '$p | @uri')
           echo "::add-mask::$PW"
-          DB_URL="postgresql://postgres.$PROJECT_REF:$PW@$HOST:5432/postgres"
+          try() { PGCONNECT_TIMEOUT=8 psql "$1" -tAc 'select 1' >/dev/null 2>/tmp/psql.err; }
+          DB_URL="$DB_URL_SECRET"
+          if [ -z "$DB_URL" ]; then
+            # 1) ask Supabase for the pooler address
+            code=$(curl -s -o /tmp/pooler.json -w '%{http_code}' "https://api.supabase.com/v1/projects/$PROJECT_REF/config/database/pooler" \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN")
+            echo "pooler API answer: HTTP $code"
+            HOSTS=""
+            [ "$code" = 200 ] && HOSTS=$(jq -r 'if type == "array" then . else [.] end | .[].db_host // empty' /tmp/pooler.json | sort -u)
+            # 2) otherwise try the known pooler addresses (Frankfurt first)
+            for r in eu-central-1 eu-central-2 eu-west-1 eu-west-2 eu-west-3 eu-north-1 us-east-1 us-east-2 us-west-1 us-west-2 ap-south-1 ap-southeast-1 ap-southeast-2 ap-northeast-1 ap-northeast-2 ca-central-1 sa-east-1; do
+              HOSTS="$HOSTS aws-0-$r.pooler.supabase.com aws-1-$r.pooler.supabase.com"
+            done
+            for h in $HOSTS; do
+              url="postgresql://postgres.$PROJECT_REF:$PW@$h:5432/postgres"
+              if try "$url"; then DB_URL="$url"; echo "database reached via $h"; break; fi
+              if grep -qi 'password authentication failed' /tmp/psql.err; then
+                echo "::error::Wrong database password. Supabase → Project Settings → Database → Reset database password, then update the SUPABASE_DB_PASSWORD secret."
+                exit 1
+              fi
+            done
+          fi
+          [ -n "$DB_URL" ] || { echo "::error::Could not reach the database. Add the secret SUPABASE_DB_URL (Supabase → Connect → Session pooler → URI, with your password filled in)."; cat /tmp/psql.err; exit 1; }
           echo "::add-mask::$DB_URL"
           supabase db push --db-url "$DB_URL" --include-all --yes
 
