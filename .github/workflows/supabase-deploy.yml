@@ -80,8 +80,8 @@ jobs:
 
       - name: Edge Functions
         run: |
-          supabase functions deploy admin-create-seller --project-ref "$PROJECT_REF" --no-verify-jwt
-          supabase functions deploy push --project-ref "$PROJECT_REF" --no-verify-jwt
+          supabase functions deploy admin-create-seller --project-ref "$PROJECT_REF" --no-verify-jwt --yes
+          supabase functions deploy push --project-ref "$PROJECT_REF" --no-verify-jwt --yes
 
       - name: Server keys
         env:
@@ -108,10 +108,10 @@ jobs:
           echo "::add-mask::$PUSH_SECRET"
           if [ -n "$FCM_SERVICE_ACCOUNT" ]; then
             printf '%s' "$FCM_SERVICE_ACCOUNT" | jq -e .project_id >/dev/null || { echo "::error::FCM_SERVICE_ACCOUNT is not a valid service-account JSON"; exit 1; }
-            supabase secrets set --project-ref "$PROJECT_REF" PUSH_SECRET="$PUSH_SECRET" FCM_SERVICE_ACCOUNT="$FCM_SERVICE_ACCOUNT" >/dev/null
+            supabase secrets set --yes --project-ref "$PROJECT_REF" PUSH_SECRET="$PUSH_SECRET" FCM_SERVICE_ACCOUNT="$FCM_SERVICE_ACCOUNT" >/dev/null
           else
             echo "::notice::FCM_SERVICE_ACCOUNT not set — notifications work while the apps are open/in background; no push when fully closed."
-            supabase secrets set --project-ref "$PROJECT_REF" PUSH_SECRET="$PUSH_SECRET" >/dev/null
+            supabase secrets set --yes --project-ref "$PROJECT_REF" PUSH_SECRET="$PUSH_SECRET" >/dev/null
           fi
           for kv in "functions_url|$SUPABASE_URL/functions/v1" "push_secret|$PUSH_SECRET"; do
             k="${kv%%|*}"; v="${kv#*|}"
