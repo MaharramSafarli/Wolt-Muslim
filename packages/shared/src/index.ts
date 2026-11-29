@@ -30,3 +30,4 @@ export * from './components/OrderTrackingScreen';
 export * from './components/AuthScreens';
 export * from './components/PartnerScreen';
 export * from './components/AppShell';
+export * from './components/ErrorScreen';
