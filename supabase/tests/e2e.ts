@@ -6,7 +6,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { checkPromo, createSeller, hasActiveDelivery, insertOnly, orderAction, placeOrder, pushCourierLocation, rateOrder, setCourierOnline, setUserStatus, updateRow } from '../../packages/shared/src/ops';
 import { fromRow } from '../../packages/shared/src/rows';
-import { storeCard } from '../../packages/shared/src/geo';
+import { DEFAULT_TARIFF, courierPay, deliveryFee, storeCard, type DeliveryTariff } from '../../packages/shared/src/geo';
 import type { Order } from '../../packages/shared/src/types';
 
 const URL = process.env.SUPABASE_URL!;
@@ -165,7 +165,7 @@ async function main() {
   // the app sends a price — the server ignores it and uses the menu
   const cheat = await raw([{ product_id: lule.id, quantity: 2, price: 1, name: 'Pulsuz' }], { p_travel_minutes: 1, p_promo_code: null });
   const co = (await getOrder(buyer.sb, cheat.id))!;
-  const fee = Math.round((kabab.delivery_fee + Math.max(0, co.distanceKm - 2) * 50) / 10) * 10;
+  const fee = deliveryFee(DEFAULT_TARIFF, co.distanceKm);
   if (co.subtotal !== 2 * lule.price || co.items[0].price !== lule.price || co.items[0].name !== 'Lülə kabab') fail(`server used app prices: ${JSON.stringify(co.items)}`);
   if (co.total !== co.subtotal + co.deliveryFee - co.discount || Math.abs(co.deliveryFee - fee) > 10) fail('total/fee wrong');
   if (co.travelMinutes < 2) fail(`travel minutes not clamped: ${co.travelMinutes}`);
@@ -261,6 +261,22 @@ async function main() {
   await orderAction(admin.sb, third.id, { action: 'cancel', by: 'ADMIN', reason: 'Test' });
   await notified(buyer.uid, 'Sifariş ləğv edildi');
   await orderAction(admin.sb, fourth.id, { action: 'cancel', by: 'ADMIN' });
+
+  // ---------------------------------------------------------------- delivery tariff (admin panel)
+  await deniedQ(buyer.sb.from('delivery_settings').update({ base_fee: 0 }).eq('id', true).select(), 'buyer changing delivery prices');
+  await deniedQ(seller.sb.from('delivery_settings').update({ per_km_fee: 0 }).eq('id', true).select(), 'seller changing delivery prices');
+  const newTariff: DeliveryTariff = { baseFee: 300, includedKm: 1, perKmFee: 100, maxFee: 2000, maxDistanceKm: 10, courierBase: 200, courierPerKm: 50 };
+  await updateRow(admin.sb, 'delivery_settings', 'true', newTariff);
+  const priced = await placeOrder(buyer.sb, { storeId: kabab.id, items: [{ productId: lule.id, quantity: 1 }], address: home });
+  const po = (await getOrder(buyer.sb, priced.id))!;
+  if (po.deliveryFee !== deliveryFee(newTariff, po.distanceKm) || Math.abs(po.courierEarning - courierPay(newTariff, po.distanceKm)) > 10) {
+    fail(`tariff not applied: fee ${po.deliveryFee}, courier ${po.courierEarning}`);
+  }
+  ok(`admin tariff applied: ${po.distanceKm} km → customer ${po.deliveryFee}, courier ${po.courierEarning} qəpik`);
+  await updateRow(admin.sb, 'delivery_settings', 'true', { maxDistanceKm: 0.5 });
+  await denied(placeOrder(buyer.sb, { storeId: kabab.id, items: [{ productId: lule.id, quantity: 1 }], address: home }), 'order beyond the maximum distance', /çatdırılma yoxdur/);
+  await updateRow(admin.sb, 'delivery_settings', 'true', DEFAULT_TARIFF as unknown as Record<string, unknown>);
+  await orderAction(buyer.sb, priced.id, { action: 'cancel', by: 'BUYER' });
 
   // ---------------------------------------------------------------- admin
   await denied(createSeller(buyer.sb, { ownerName: 'X', phone: '+994551119999', storeName: 'X Kafe', type: 'RESTAURANT', tags: [], address: 'Bakı', lat: 40.4, lng: 49.86, deliveryFee: 0, minOrder: 0 }), 'buyer creating a seller account', /icazə/);

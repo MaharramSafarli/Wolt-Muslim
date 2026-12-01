@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { Button, Card, ErrorText, Input, ListItem, Row, Screen, SummaryLine, azn, checkPromo, colors, errorMessage, font, placeOrder, space, storeCard, supabase, useAuth, useRow, type Store } from '@halalgo/shared';
+import { Button, Card, ErrorText, Input, ListItem, Row, Screen, SummaryLine, azn, checkPromo, colors, errorMessage, font, placeOrder, space, storeCard, supabase, useAuth, useRow, useTariff, type Store } from '@halalgo/shared';
 import { useBuyerLocation } from '@/components/data';
 import { cartSubtotal, useCart } from '@/store/cart';
 
@@ -9,8 +9,9 @@ export default function Checkout() {
   const { items, storeId, clear } = useCart();
   const user = useAuth((s) => s.user);
   const { location, coords } = useBuyerLocation();
+  const tariff = useTariff();
   const { data: raw } = useRow<Store>('stores', storeId);
-  const store = raw ? storeCard(raw, coords) : null;
+  const store = raw ? storeCard(raw, coords, tariff) : null;
   const [note, setNote] = useState('');
   const [details, setDetails] = useState(location?.details ?? '');
   const [promo, setPromo] = useState('');

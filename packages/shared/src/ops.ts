@@ -168,7 +168,8 @@ export interface NewStoreInput {
   address: string;
   lat: number;
   lng: number;
-  deliveryFee: number;
+  /** not used any more: delivery prices come from the admin tariff */
+  deliveryFee?: number;
   minOrder: number;
 }
 

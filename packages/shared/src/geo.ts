@@ -16,8 +16,23 @@ export function distanceKm(a: LatLng, b: LatLng): number {
 
 const roughMinutes = (km: number) => Math.ceil(((km * 1.3) / 18) * 60);
 
-/** Same formula as the server (private.delivery_fee in supabase/migrations). */
-export const deliveryFee = (base: number, km: number) => Math.round((base + Math.max(0, km - 2) * 50) / 10) * 10;
+/** Delivery prices set by the admin (table delivery_settings). Amounts in qəpik. */
+export interface DeliveryTariff {
+  baseFee: number;
+  includedKm: number;
+  perKmFee: number;
+  maxFee: number;
+  maxDistanceKm: number;
+  courierBase: number;
+  courierPerKm: number;
+}
+/** Used until the real tariff has loaded (same as the database defaults). */
+export const DEFAULT_TARIFF: DeliveryTariff = { baseFee: 150, includedKm: 2, perKmFee: 50, maxFee: 1000, maxDistanceKm: 10, courierBase: 150, courierPerKm: 40 };
+
+const round10 = (q: number) => Math.round(q / 10) * 10;
+/** Same formulas as the server (private.delivery_fee / private.courier_pay). */
+export const deliveryFee = (t: DeliveryTariff, km: number) => round10(Math.min(t.maxFee, t.baseFee + Math.max(0, km - t.includedKm) * t.perKmFee));
+export const courierPay = (t: DeliveryTariff, km: number) => round10(t.courierBase + km * t.courierPerKm);
 
 export function etaRange(prepMin: number, km: number): [number, number] {
   const low = Math.max(10, Math.round((prepMin + roughMinutes(km) + 3) / 5) * 5);
@@ -48,9 +63,16 @@ export type StoreCardData = WithId<Store> & {
   delivers: boolean;
 };
 
-export function storeCard(s: WithId<Store>, at: LatLng): StoreCardData {
+export function storeCard(s: WithId<Store>, at: LatLng, t: DeliveryTariff = DEFAULT_TARIFF): StoreCardData {
   const km = distanceKm(at, s);
-  return { ...s, distanceKm: Math.round(km * 10) / 10, fee: deliveryFee(s.deliveryFee, km), eta: etaRange(s.avgPrepMinutes, km), openNow: isOpenNow(s), delivers: km <= s.deliveryRadiusKm };
+  return {
+    ...s,
+    distanceKm: Math.round(km * 10) / 10,
+    fee: deliveryFee(t, km),
+    eta: etaRange(s.avgPrepMinutes, km),
+    openNow: isOpenNow(s),
+    delivers: km <= Math.min(s.deliveryRadiusKm, t.maxDistanceKm),
+  };
 }
 
 /** Decodes a Google encoded polyline (Routes API) into coordinates. */

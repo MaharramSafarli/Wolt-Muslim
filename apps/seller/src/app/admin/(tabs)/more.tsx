@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
+import { TariffEditor } from '@/lib/TariffEditor';
 import { Button, Card, Chip, ErrorText, IconButton, Input, OrderCard, ProfileScreen, Row, Toggle, attempt, azn, colors, deleteRows, errorMessage, font, insertOnly, parseAzn, space, supabase, updateRow, useRows, type Order, type PromoCode } from '@halalgo/shared';
 
 export default function AdminMore() {
-  const [section, setSection] = useState<'promos' | 'orders'>('promos');
+  const [section, setSection] = useState<'tariff' | 'promos' | 'orders'>('tariff');
   const promos = useRows<PromoCode>({ table: 'promo_codes', order: { column: 'created_at', ascending: false } });
   const orders = useRows<Order>(section === 'orders' ? { table: 'orders', order: { column: 'placed_at', ascending: false }, limit: 100 } : null);
   const [code, setCode] = useState('');
@@ -27,11 +28,14 @@ export default function AdminMore() {
 
   return (
     <ProfileScreen subtitle="Admin">
-      <Row gap={space.sm} style={{ marginBottom: space.lg }}>
+      <Row gap={space.sm} style={{ marginBottom: space.lg, flexWrap: 'wrap' }}>
+        <Chip label="Qiymətlər" active={section === 'tariff'} onPress={() => setSection('tariff')} />
         <Chip label="Promo kodlar" active={section === 'promos'} onPress={() => setSection('promos')} />
         <Chip label="Bütün sifarişlər" active={section === 'orders'} onPress={() => setSection('orders')} />
       </Row>
-      {section === 'promos' ? (
+      {section === 'tariff' ? (
+        <TariffEditor />
+      ) : section === 'promos' ? (
         <View style={{ marginBottom: space.xl }}>
           <Card style={{ marginBottom: space.md }}>
             <Text style={[font.h3, { marginBottom: space.md }]}>Yeni promo kod</Text>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { DEFAULT_LOCATION, storeCard, useAuth, useRows, type Address, type Order, type Store } from '@halalgo/shared';
+import { DEFAULT_LOCATION, storeCard, useAuth, useRows, useTariff, type Address, type Order, type Store } from '@halalgo/shared';
 import { useDelivery } from '@/store/delivery';
 
 /** Current delivery coordinates: chosen address → first saved address → Baku centre. */
@@ -19,10 +19,11 @@ export function useBuyerLocation() {
 /** All active stores with distance, fee and ETA for the current address, open ones first. */
 export function useStores() {
   const { coords } = useBuyerLocation();
+  const tariff = useTariff();
   const { data, loading } = useRows<Store>({ table: 'stores', eq: { is_active: true } });
   const stores = useMemo(
-    () => data.map((s) => storeCard(s, coords)).sort((a, b) => Number(b.openNow) - Number(a.openNow) || a.distanceKm - b.distanceKm),
-    [data, coords],
+    () => data.map((s) => storeCard(s, coords, tariff)).sort((a, b) => Number(b.openNow) - Number(a.openNow) || a.distanceKm - b.distanceKm),
+    [data, coords, tariff],
   );
   return { stores, loading };
 }

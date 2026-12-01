@@ -11,7 +11,7 @@ export default function ApproveSeller() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const isNew = id === 'new';
   const { data: app } = useRow<PartnerApplication>('partner_applications', isNew ? null : id);
-  const [f, setF] = useState({ ownerName: '', phone: '', storeName: '', address: '', tags: '', deliveryFee: '1,99', minOrder: '5,00', password: '' });
+  const [f, setF] = useState({ ownerName: '', phone: '', storeName: '', address: '', tags: '', minOrder: '5,00', password: '' });
   const [type, setType] = useState<'RESTAURANT' | 'STORE'>('RESTAURANT');
   const [point, setPoint] = useState(DEFAULT_LOCATION);
   const [loading, setLoading] = useState(false);
@@ -44,7 +44,6 @@ export default function ApproveSeller() {
         lat: point.lat,
         lng: point.lng,
         phone: normalizePhone(f.phone),
-        deliveryFee: parseAzn(f.deliveryFee) || 0,
         minOrder: parseAzn(f.minOrder) || 0,
       });
       setResult({ phone: r.phone, tempPassword: r.password, storeName: f.storeName });
@@ -84,7 +83,6 @@ export default function ApproveSeller() {
       </Row>
       <Input label="Teqlər (vergüllə)" value={f.tags} onChangeText={set('tags')} placeholder="Döner, Fast food" />
       <Row gap={space.md}>
-        <Input label="Çatdırılma ₼" value={f.deliveryFee} onChangeText={set('deliveryFee')} keyboardType="decimal-pad" style={{ minWidth: 130 }} />
         <Input label="Min. sifariş ₼" value={f.minOrder} onChangeText={set('minOrder')} keyboardType="decimal-pad" style={{ minWidth: 130 }} />
       </Row>
       <Input label="Ünvan" value={f.address} onChangeText={set('address')} />

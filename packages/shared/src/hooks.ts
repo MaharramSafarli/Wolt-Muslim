@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
+import { DEFAULT_TARIFF, type DeliveryTariff } from './geo';
 import { fromRow } from './rows';
 import { supabase } from './supabase';
 import type { WithId } from './types';
@@ -100,4 +101,10 @@ export function useTicker(ms = 30_000) {
     const t = setInterval(() => set((n) => n + 1), ms);
     return () => clearInterval(t);
   }, [ms]);
+}
+
+/** The admin's delivery prices (live). */
+export function useTariff(): DeliveryTariff {
+  const { data } = useRows<DeliveryTariff>({ table: 'delivery_settings', limit: 1 });
+  return data[0] ?? DEFAULT_TARIFF;
 }

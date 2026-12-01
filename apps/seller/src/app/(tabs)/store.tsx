@@ -19,7 +19,7 @@ export default function StoreSettings() {
     if (!store) return;
     setF({
       name: store.name, description: store.description, tags: store.tags.join(', '), phone: store.phone ?? '', address: store.address,
-      deliveryFee: aznInput(store.deliveryFee), minOrder: aznInput(store.minOrder), avgPrepMinutes: String(store.avgPrepMinutes), opensAt: store.opensAt, closesAt: store.closesAt,
+      minOrder: aznInput(store.minOrder), avgPrepMinutes: String(store.avgPrepMinutes), opensAt: store.opensAt, closesAt: store.closesAt,
     });
     setLogo(store.logoUrl);
     setCover(store.coverUrl);
@@ -41,7 +41,6 @@ export default function StoreSettings() {
         tags: f.tags.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 8),
         phone: f.phone.trim() || null,
         address: f.address.trim(),
-        deliveryFee: parseAzn(f.deliveryFee) || 0,
         minOrder: parseAzn(f.minOrder) || 0,
         avgPrepMinutes: Math.max(1, Number(f.avgPrepMinutes) || 15),
         opensAt: f.opensAt,
@@ -71,7 +70,6 @@ export default function StoreSettings() {
         <Input label="Bağlanır" value={f.closesAt} onChangeText={set('closesAt')} placeholder="23:00" style={{ minWidth: 120 }} />
       </Row>
       <Row gap={space.md}>
-        <Input label="Çatdırılma ₼" value={f.deliveryFee} onChangeText={set('deliveryFee')} keyboardType="decimal-pad" style={{ minWidth: 95 }} />
         <Input label="Min. sifariş ₼" value={f.minOrder} onChangeText={set('minOrder')} keyboardType="decimal-pad" style={{ minWidth: 95 }} />
         <Input label="Hazırlıq dəq" value={f.avgPrepMinutes} onChangeText={set('avgPrepMinutes')} keyboardType="number-pad" style={{ minWidth: 80 }} />
       </Row>

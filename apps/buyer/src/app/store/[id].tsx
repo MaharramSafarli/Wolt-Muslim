@@ -5,7 +5,7 @@ import { Alert, Modal, Pressable, ScrollView, Text, View, type ScrollViewInstanc
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Button, Chip, Empty, IconButton, Input, Loading, Row, Stepper, StoreImage, azn, colors, deleteRows, font, hoursText, insertOnly, radius, space,
-  storeCard, supabase, useAuth, useRow, useRows, type MenuCategory, type Product, type Store, type StoreCardData, type WithId,
+  storeCard, supabase, useAuth, useRow, useRows, useTariff, type MenuCategory, type Product, type Store, type StoreCardData, type WithId,
 } from '@halalgo/shared';
 import { CartBar } from '@/components/Bars';
 import { useBuyerLocation } from '@/components/data';
@@ -16,6 +16,7 @@ export default function StorePage() {
   const insets = useSafeAreaInsets();
   const uid = useAuth((s) => s.user?.id);
   const { coords } = useBuyerLocation();
+  const tariff = useTariff();
   const { data: raw, loading } = useRow<Store>('stores', id);
   const { data: categories } = useRows<MenuCategory>({ table: 'menu_categories', eq: { store_id: id }, order: { column: 'sort' } });
   const { data: products } = useRows<Product>({ table: 'products', eq: { store_id: id }, order: { column: 'sort' } });
@@ -28,7 +29,7 @@ export default function StorePage() {
 
   if (loading) return <Loading />;
   if (!raw) return <Empty title="Məkan tapılmadı" />;
-  const store = storeCard(raw, coords);
+  const store = storeCard(raw, coords, tariff);
   const sections = categories.map((c) => ({ ...c, products: products.filter((p) => p.categoryId === c.id) })).filter((c) => c.products.length);
   const toggleFav = () => (fav ? deleteRows(supabase, 'favorites', { user_id: uid!, store_id: id }) : insertOnly(supabase, 'favorites', { storeId: id })).catch(() => {});
 

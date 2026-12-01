@@ -1,14 +1,15 @@
 import { router } from 'expo-router';
 import { Text, View } from 'react-native';
-import { Button, Empty, Row, Screen, Stepper, StoreImage, SummaryLine, azn, colors, font, radius, space, storeCard, useRow, type Store } from '@halalgo/shared';
+import { Button, Empty, Row, Screen, Stepper, StoreImage, SummaryLine, azn, colors, font, radius, space, storeCard, useRow, useTariff, type Store } from '@halalgo/shared';
 import { useBuyerLocation } from '@/components/data';
 import { cartSubtotal, useCart } from '@/store/cart';
 
 export default function Cart() {
   const { items, storeId, storeName, setQuantity, clear } = useCart();
   const { coords } = useBuyerLocation();
+  const tariff = useTariff();
   const { data: raw } = useRow<Store>('stores', storeId);
-  const store = raw ? storeCard(raw, coords) : null;
+  const store = raw ? storeCard(raw, coords, tariff) : null;
   const subtotal = cartSubtotal(items);
   const belowMin = store ? subtotal < store.minOrder : false;
 
